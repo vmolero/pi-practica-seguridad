@@ -1520,7 +1520,7 @@ válida.
   solo para ver su lista de grupos. El manual advierte de no poner datos
   sensibles en él.
 - **Los datos confidenciales** (`K_G`, las tarjetas y el contrato) se cifran
-  a partir del paso 13.
+  a partir del paso 13 (ver [Clave de grupo](#clave-de-grupo-paso-13)).
 
 ### Pruebas
 
@@ -1547,8 +1547,156 @@ válida.
   leer nada.
 - **Los miembros no se pueden cambiar** hasta el paso 16. Para cambiarlos hay
   que borrar el grupo y crearlo de nuevo.
-- **El panel no indica qué usuarios tienen clave certificada.** Si se marca a
-  uno sin certificado, el alta falla con un mensaje que no dice cuál.
+- **El panel no indica qué usuarios tienen clave certificada.** En este paso,
+  si se marcaba a uno sin certificado, el alta fallaba con un mensaje que no
+  decía cuál. Desde el paso 13 el navegador verifica cada certificado antes de
+  enviar y nombra al miembro que falla.
+
+## Clave de grupo (paso 13)
+
+Tercer paso del [roadmap de tarjetas de grupo](../roadmap-tarjetas-grupo.md).
+Diagramas en
+[diagrama-secuencia-clave-grupo.md](../diagrama-secuencia-clave-grupo.md);
+código comentado en
+[codigo-explicado/paso-13-clave-grupo.md](../codigo-explicado/paso-13-clave-grupo.md);
+revisión criptográfica en
+[revisiones/paso-13-revision-criptografica.md](../revisiones/paso-13-revision-criptografica.md).
+
+### Qué añade
+
+- Cada grupo tiene una **clave de grupo `K_G`** que solo conocen sus
+  miembros. El navegador del administrador la genera al crear el grupo y la
+  envuelve con la clave pública **certificada** de cada miembro, él incluido.
+- El servidor guarda una envoltura por miembro en `GROUP_MEMBER`
+  (`wrappedGroupKey`, `keyVersion`) y **no puede abrir ninguna**.
+- `GET /api/private/groups` devuelve a cada miembro **su** envoltura. Su
+  navegador la abre con `k_U` al iniciar sesión y guarda `K_G` en memoria.
+- **Cambio incompatible:** el alta pasa de `{ name, memberIds }` a
+  `{ name, members: [{ id, wrappedKey }] }`, con el creador incluido.
+- `K_G` todavía no cifra nada. La usarán las tarjetas del grupo (paso 14) y
+  el contrato (paso 15).
+
+### Notación
+
+```
+K_G     ← {0,1}^256                         clave de grupo, AES-256, crypto.getRandomValues
+v       = keyVersion = 1                    versión de K_G (subirá al rotar, paso 16)
+L_v     = UTF-8("pi-tarjetas/clave-grupo/v1:v" ‖ v)     etiqueta OAEP
+w_G,U   = RSA-OAEP-SHA256(K_U, K_G, label = L_v)        K_G envuelta para el miembro U
+K_G     = RSA-OAEP-SHA256⁻¹(k_U, w_G,U, label = L_v)    en el navegador de U
+```
+
+`K_U` y `k_U` son el par RSA de 2048 bits del paso 7; `K_U` está certificada
+con `σ_U` desde el paso 11. `|w_G,U|` es igual al tamaño del módulo de `K_U`:
+256 bytes.
+
+### Flujo
+
+1. **Claves certificadas.** El administrador marca a los miembros. Su
+   navegador pide `GET /admin/public-keys` para todos ellos y para sí mismo, y
+   comprueba `Ver_KS(M_U, σ_U)` de cada uno (paso 11). Si a alguno le falta la
+   clave o el certificado no verifica, muestra «La clave de <nombre> no está
+   certificada por el servidor» y **no genera nada**.
+2. **Generar y envolver.** Genera `K_G`, calcula `w_G,U` para cada miembro y
+   sobrescribe los bytes de `K_G` con ceros, también si algo falla.
+3. **Alta.** Envía `{ name, members: [{ id, wrappedKey }] }`. El servidor
+   valida la forma (2 a 50 miembros, creador incluido, base64 estricto de 256
+   a 512 bytes) y, en una transacción, que cada miembro tiene clave
+   certificada y que cada `w_G,U` mide exactamente el módulo de su `K_U`.
+   Guarda el grupo y todas las envolturas, o nada.
+4. **Apertura.** Tras el login, «Mis grupos» recibe `{ keyVersion,
+   wrappedKey }` de cada grupo, calcula `K_G = RSA-OAEP⁻¹(k_U, w_G,U, L_v)`,
+   comprueba que mide 32 bytes y la importa como `CryptoKey` AES-GCM **no
+   exportable** con usos `wrapKey` y `unwrapKey`. Indica por grupo si se ha
+   abierto. Si la sesión se cierra mientras tanto, no guarda nada.
+5. **Cierre de sesión.** `clearSession()` descarta todas las `K_G`.
+
+### Justificación de los algoritmos
+
+- **Una clave por grupo** (decisión D1 del roadmap). Cada tarjeta o contrato
+  se cifra una vez y se envuelve con `K_G`. Un miembro nuevo cuesta una sola
+  envoltura de `K_G`, no una por tarjeta.
+- **`K_G` AES-256 aleatoria.** Se genera con el generador criptográfico del
+  navegador, no a partir de una contraseña, así que no se puede adivinar con
+  un diccionario. 256 bits dan margen para una clave de larga vida, también
+  frente a Grover, y coinciden con `K_t` del paso 10.
+- **RSA-OAEP con SHA-256 para envolver.** Reutiliza el par RSA certificado
+  que cada usuario ya tiene. OAEP es el relleno seguro para cifrar con RSA:
+  PKCS#1 v1.5 es vulnerable a los ataques de oráculo de Bleichenbacher.
+  ECIES o un KEM híbrido exigirían un segundo par por usuario y su propio
+  certificado.
+- **Etiqueta OAEP `L_v`.** Entra en el relleno: si no coincide al abrir, el
+  descifrado falla. Separa dominios: una envoltura de grupo no se abre como
+  la clave de una tarjeta (paso 10, sin etiqueta), y viceversa, aunque usen la
+  misma `K_U`. Además fija la versión, que el paso 16 necesitará al rotar.
+- **Solo claves certificadas.** Sin la verificación de `σ_U`, un servidor que
+  cambiara `K_U` por la suya recibiría `K_G` envuelta para él.
+- **`CryptoKey` no exportable, solo para envolver.** Un script de la página
+  no puede extraer los bytes de `K_G`, y `K_G` no sirve para cifrar datos
+  directamente: es mínimo privilegio, porque solo debe envolver `K_t` y `K_C`.
+  Por eso se elige AES-GCM (cifrado autenticado) como algoritmo de la clave.
+
+Las alternativas descartadas, con su motivo, están en el diseño del cambio
+(`openspec/changes/paso-13-clave-grupo/design.md`, D1).
+
+### Quién conoce cada dato
+
+| Dato | Navegador del administrador | Navegador del miembro | Servidor y base de datos |
+|---|---|---|---|
+| `K_G` | Solo mientras crea el grupo; después la abre como miembro | Sí, en memoria, no exportable | **No** |
+| `w_G,U` | La calcula | Recibe solo la suya | Las guarda todas |
+| `K_U` de cada miembro | La recibe y verifica | No | Sí (pública) |
+| `k_U` | La suya | La suya | Cifrada con `K_D`; no la puede abrir |
+| `keyVersion`, pertenencia, nombre | Sí | Sí | Sí, en claro |
+
+### Migración
+
+La migración vuelve a crear `GROUP_MEMBER` con las dos columnas nuevas
+obligatorias, manteniendo claves foráneas, clave primaria e índice. **Se
+niega a aplicarse si quedan grupos del paso 12**, porque no tienen `K_G` y
+solo el navegador de su administrador podría generarla. Hay que borrarlos
+desde el panel, migrar y crearlos de nuevo. No los borra ella misma: borrar
+datos en una migración sin avisar es peor que pedir un paso manual.
+
+### Pruebas
+
+- **Cliente:** 79 tests en verde.
+  - `claves-grupo.test.js`: una envoltura de 256 bytes por miembro, la misma
+    `K_G` para todos, distinta en cada grupo, no exportable y solo para
+    envolver. No se abre con otra `k_U`, otra versión, sin etiqueta ni con
+    una envoltura alterada. Una clave de tarjeta no se abre como `K_G`. Una
+    clave sin certificado o sustituida no recibe nada. Los bytes se borran si
+    algo falla.
+  - `group-keys.test.js`: ninguna `K_G` queda en la sesión si se cierra
+    mientras se abren.
+  - `session.test.js` y `groups.test.js`.
+- **Servidor:** 337 tests en verde. La validación del cuerpo
+  (`group-request.test.js`), el tamaño frente al módulo y la transacción
+  (`group-repository.test.js`), la migración (`database.test.js`) y, por
+  HTTP, que cada miembro recibe solo su envoltura y que el alta y la lista de
+  administración no devuelven ninguna (`groups.test.js`).
+- **Prueba contra el servidor real:** alta `201`, cuerpo antiguo `400`,
+  envoltura de 384 bytes `400`; el empleado y el administrador abren la misma
+  `K_G` con su contraseña, y con la etiqueta de otra versión no se abre. La
+  salida está en el código explicado y en
+  [criptografia-implementada.md](../criptografia-implementada.md).
+
+### Lo que este paso no protege
+
+- **Un administrador malicioso** puede enviar a un miembro una envoltura
+  inservible. El servidor no puede comprobar el contenido, solo el tamaño. El
+  miembro lo ve («No se ha podido abrir la clave de este grupo»), pero no
+  puede probar quién fue.
+- **Un servidor malicioso** puede dar a un usuario la envoltura de otro de
+  sus grupos, porque `L_v` no incluye el id del grupo (el id se asigna
+  después de envolver). Solo reetiquetaría datos que ese usuario ya puede
+  leer. También puede dejar de entregar una envoltura.
+- **Quien controle el código** que el servidor sirve al navegador controla
+  `K_S` y la generación de `K_G`. Es el mismo límite que el paso 11.
+- **Un miembro conoce `K_G`** y la podría filtrar. Sacarlo de verdad exige
+  rotar `K_G`, que es el paso 16.
+- **Borrar `K_G` de la memoria** con `fill(0)` es un esfuerzo razonable, no
+  una garantía: el motor de JavaScript puede haber copiado los bytes.
 
 ## Trabajo futuro
 
@@ -1566,9 +1714,14 @@ válida.
   tarjetas, o un MAC). La firma de `K_U` está hecha desde el paso 11.
 - Que el propio usuario verifique su certificado `σ_U` al iniciar sesión, y
   usar el mismo par `(K_S, k_S)` para la firma ES256 del JWT.
-- Grupos: clave de grupo `K_G` (paso 13), tarjetas de grupo (paso 14),
-  contrato (paso 15) y altas y bajas de miembros con rotación de `K_G`
-  (paso 16). Indicar en el panel qué usuarios tienen clave certificada.
+- Grupos: tarjetas de grupo envueltas con `K_G` (paso 14), contrato
+  (paso 15) y altas y bajas de miembros con rotación de `K_G` (paso 16).
+  Indicar en el panel qué usuarios tienen clave certificada antes de
+  marcarlos. Firmar las envolturas o el alta para que un miembro pueda
+  comprobar que `K_G` viene de su administrador (fase de firmas).
+- Subir las claves de usuario a RSA de 3072 bits o pasar a curvas elípticas:
+  con 2048 bits (unos 112 bits de seguridad) son el eslabón más débil que
+  protege `K_t` y `K_G` (revisión criptográfica del paso 13, apartado 3.3).
 - Sustituir ECDSA por Ed25519 cuando todos los navegadores lo soporten, que
   no depende de un nonce aleatorio por firma.
 - Que la confianza en las claves no dependa solo del servidor: huella de

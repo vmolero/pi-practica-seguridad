@@ -27,6 +27,10 @@ cifradas de extremo a extremo (paso 10)». Los símbolos (`K_L`, `K_D`, `c_kU`,
    (AES-256-GCM, un cifrado por valor) y `K_t` viaja y se guarda envuelta con
    la clave pública del usuario. Solo la clave privada, abierta en el login,
    la recupera: el servidor nunca ve una tarjeta.
+5. Cada grupo tiene una clave aleatoria `K_G` (AES-256) que el navegador del
+   administrador envuelve con la clave pública **certificada** de cada
+   miembro. El servidor solo guarda las envolturas; cada miembro abre la suya
+   con su clave privada (paso 13).
 
 ```
 contraseña ──H──▶ h (32 bytes) ──┬── h[0..15]  = K_L ──▶ viaja al servidor ──▶ h_L = scrypt(K_L ‖ pimienta, sal)
@@ -34,6 +38,9 @@ contraseña ──H──▶ h (32 bytes) ──┬── h[0..15]  = K_L ──
 
 tarjeta: K_t ←aleatoria──▶ c_x = AES-GCM(K_t, VI_x, m_x, AAD = "id:campo")  y  w_U = RSA-OAEP(K_U, K_t)  ──▶ al servidor
          k_U (del login) ──▶ K_t = RSA-OAEP⁻¹(k_U, w_U) ──▶ m_x = AES-GCM⁻¹(K_t, VI_x, c_x)                    ◀── del servidor
+
+grupo:   Ver_KS(M_U, σ_U) de cada miembro ──▶ K_G ←aleatoria──▶ w_G,U = RSA-OAEP(K_U, K_G, label = L_v)  ──▶ al servidor
+         k_U (del login) ──▶ K_G = RSA-OAEP⁻¹(k_U, w_G,U, label = L_v) ──▶ CryptoKey no exportable (wrapKey/unwrapKey) ◀── del servidor
 ```
 
 ## Dónde está el código
@@ -57,6 +64,10 @@ tarjeta: K_t ←aleatoria──▶ c_x = AES-GCM(K_t, VI_x, m_x, AAD = "id:campo
 | `server/src/infrastructure/security/certificate-message.js` | `certificateMessage(usuario)` → `M_U`. `createPublicKeyCertifier(firma)` → `σ_U` en base64. | En el alta de usuario, dentro de la transacción (paso 11). |
 | `client/src/security/certificados.js` | `mensajeCertificado` (el mismo `M_U`), `importarClaveServidor(K_S)` y `verificarClavePublica(K_S, datos)`, que solo devuelve `K_U` si `σ_U` es válida. | En el navegador, antes de usar la clave de otro usuario (a partir del paso 13). |
 | `client/src/security/clave-servidor.js` | `obtenerClaveServidor()`: importa `K_S`, que Vite mete en el código al compilar. | En el navegador (paso 13). |
+| `client/src/security/claves-grupo.js` | `etiquetaClaveGrupo(v)` → `L_v`. `envolverClaveParaMiembros(K_S, miembros, claves)` verifica cada `σ_U` y llama a `generarClaveGrupo`, que genera `K_G`, la envuelve para cada miembro y borra sus bytes. `abrirClaveGrupo(k_U, { wrappedKey, keyVersion })` → `K_G` como `CryptoKey` no exportable. | En el navegador del administrador, al crear un grupo, y en el de cada miembro, al cargar «Mis grupos» (paso 13). También en el script. |
+| `client/src/api/group-keys.js` y `client/src/api/session.js` | `abrirClavesDeGrupos(grupos)`: abre la `K_G` de cada grupo y la guarda en la sesión, solo si la sesión sigue siendo la misma. `clearSession()` las descarta. | Panel «Mis grupos», tras el login (paso 13). |
+| `server/src/infrastructure/http/group-request.js` y `server/src/infrastructure/database/group-repository.js` | Forma del alta (2 a 50 miembros, base64 estricto de 256 a 512 bytes) y, en la transacción, que cada envoltura mide el módulo RSA de la `K_U` de su miembro. No pueden abrir ninguna. | `POST /api/private/admin/groups` (paso 13). |
+| `scripts/clave-grupo.mjs` | `envolver`: verifica los certificados, genera `K_G` y saca el cuerpo del alta. `abrir`: abre la envoltura de un miembro con su contraseña (`--etiqueta-mal` muestra que otra versión no se abre). Imprime `K_G` solo para la demostración. | A mano, para reproducir el ejemplo. |
 | `scripts/generar-claves-servidor.mjs` | `npm run claves:servidor`: genera `(K_S, k_S)` en `server/keys/`. | Una vez, antes del primer arranque. |
 | `scripts/certificar-usuarios.mjs` y `scripts/certificado-clave.mjs` | Certifican a los usuarios que no tienen certificado (o a todos con `--todos`) y muestran `K_S`, `M_U` y `σ_U` de un usuario con el resultado de verificarlo. | A mano, tras migrar o para reproducir el ejemplo. |
 
@@ -179,6 +190,45 @@ Cuando un administrador necesita la clave de otro usuario:
 Por qué ECDSA P-256 y no otra firma, y por qué el mensaje lleva etiqueta,
 `id` y email: ver
 [codigo-explicado/paso-11-certificacion-claves.md](codigo-explicado/paso-11-certificacion-claves.md#por-qué-estos-algoritmos).
+
+### Crear y abrir la clave de grupo (paso 13)
+
+Al crear un grupo, en el navegador del administrador A
+(`GroupAdminPanel.jsx` → `envolverClaveParaMiembros`):
+
+1. `GET /api/private/admin/public-keys?ids=A,U1,…` → `{ id, email,
+   publicKey, certificate }` de cada miembro, A incluido.
+2. Para cada uno, `Ver_KS(M_U, σ_U)` y `K_U` de 2048 bits o más (paso 11). Si
+   alguno falta o no verifica: «La clave de <nombre> no está certificada por
+   el servidor» y no se hace nada más.
+3. `K_G` ← 32 bytes de `crypto.getRandomValues`.
+4. `L_1 = UTF-8("pi-tarjetas/clave-grupo/v1:v1")`.
+5. Para cada miembro, `w_G,U = RSA-OAEP-SHA256(K_U, K_G, label = L_1)`:
+   256 bytes con una clave de 2048 bits.
+6. `K_G.fill(0)`, también si algo falla.
+7. `POST /api/private/admin/groups` con `{ name, members: [{ id,
+   wrappedKey }] }`. El servidor comprueba la forma y, en una transacción,
+   que cada miembro tiene certificado y que `|w_G,U|` es el tamaño del módulo
+   de su `K_U`. Guarda `wrappedGroupKey` y `keyVersion = 1` en la fila de
+   `GROUP_MEMBER` de cada uno, o nada.
+
+Al cargar «Mis grupos», en el navegador de cada miembro U
+(`abrirClavesDeGrupos` → `abrirClaveGrupo`):
+
+8. `GET /api/private/groups` → cada grupo con `keyVersion` y **su**
+   `wrappedKey`.
+9. `raw = RSA-OAEP⁻¹(k_U, w_G,U, label = L_v)`. Si la etiqueta no coincide
+   (otra versión, o una envoltura de tarjeta, que no lleva etiqueta), si la
+   envoltura está alterada o es de otro usuario, falla.
+10. Exige `|raw| = 32`, importa `K_G` como AES-GCM **no exportable** con usos
+    `wrapKey` y `unwrapKey`, y hace `raw.fill(0)`.
+11. La guarda en la sesión (en memoria) si la sesión sigue siendo la misma.
+    El panel muestra «Clave del grupo abierta» o «No se ha podido abrir la
+    clave de este grupo».
+
+Por qué AES-256, RSA-OAEP y la etiqueta, y qué alternativas se descartaron:
+ver
+[codigo-explicado/paso-13-clave-grupo.md](codigo-explicado/paso-13-clave-grupo.md#por-qué-estos-algoritmos).
 
 ## Ejemplo con valores reales
 
@@ -416,6 +466,70 @@ K_U alterada en memoria (carácter 100).
 Ver_KS(M_U, σ_U) = NO válida → La clave pública de este usuario no está certificada por el servidor.
 ```
 
+### Clave del grupo «Equipo de prueba» (paso 13)
+
+Con la base de datos de desarrollo: el administrador (`id = 42`) crea un
+grupo con el empleado (`id = 41`). El script hace lo mismo que el navegador
+del administrador:
+
+```bash
+node scripts/clave-grupo.mjs envolver "Equipo de prueba" admin@empresa.com empleado@empresa.com
+```
+
+```
+Ver_KS(M_U, σ_U) de admin@empresa.com (id 42) = válida
+Ver_KS(M_U, σ_U) de empleado@empresa.com (id 41) = válida
+
+K_G = e6e5b1164876d218850d24137d49b6ba1dda6a285fe08c0a4670b0c284227883   (32 bytes; solo para la demostración)
+L_v = "pi-tarjetas/clave-grupo/v1:v1"
+w_G,U de admin@empresa.com = WrJpmN+AQ3k4RX8V9uUTyWChLvF/BOX5TBcj2L9P…D3KE2iLSpd21MQ== (344 caracteres), 256 bytes
+w_G,U de empleado@empresa.com = VHVzlcBbrQQ2P2HrM40KCxUo9sWMWoDJOFjt6Y3x…k6xU3tkZc5FAAQ== (344 caracteres), 256 bytes
+
+Cuerpo de POST /api/private/admin/groups:
+{"name":"Equipo de prueba","members":[{"id":42,"wrappedKey":"WrJpmN+A…"},{"id":41,"wrappedKey":"VHVzlcBb…"}]}
+```
+
+Con ese cuerpo, el alta responde `201` y crea el grupo 3. Con una envoltura
+de 384 bytes responde `400 «Alguna clave de grupo envuelta no es válida»`, y
+con el cuerpo del paso 12 (`memberIds`), `400 «Datos de grupo no válidos»`.
+
+Cada miembro abre **su** envoltura, leída de la base de datos, con su
+contraseña:
+
+```bash
+node scripts/clave-grupo.mjs abrir empleado@empresa.com demo1234 3
+node scripts/clave-grupo.mjs abrir admin@empresa.com admin1234 3
+```
+
+```
+Grupo 3 («Equipo de prueba»), keyVersion = 1
+w_G,U = VHVzlcBbrQQ2P2HrM40KCxUo9sWMWoDJOFjt6Y3x…k6xU3tkZc5FAAQ== (344 caracteres)
+L_v usada al abrir = "pi-tarjetas/clave-grupo/v1:v1"
+
+K_G = e6e5b1164876d218850d24137d49b6ba1dda6a285fe08c0a4670b0c284227883   (32 bytes; solo para la demostración)
+abrirClaveGrupo → CryptoKey AES-GCM-256, exportable: false, usos: wrapKey, unwrapKey
+
+Grupo 3 («Equipo de prueba»), keyVersion = 1
+w_G,U = WrJpmN+AQ3k4RX8V9uUTyWChLvF/BOX5TBcj2L9P…D3KE2iLSpd21MQ== (344 caracteres)
+L_v usada al abrir = "pi-tarjetas/clave-grupo/v1:v1"
+
+K_G = e6e5b1164876d218850d24137d49b6ba1dda6a285fe08c0a4670b0c284227883   (32 bytes; solo para la demostración)
+abrirClaveGrupo → CryptoKey AES-GCM-256, exportable: false, usos: wrapKey, unwrapKey
+```
+
+Las dos envolturas son distintas (OAEP es aleatorio), pero las dos personas
+obtienen la misma `K_G`. Con `--etiqueta-mal` el script abre con `L_2`, la
+etiqueta de otra versión, y RSA-OAEP falla:
+
+```
+L_v usada al abrir = "pi-tarjetas/clave-grupo/v1:v2"   (otra versión, a propósito)
+
+RSA-OAEP⁻¹ falla: la envoltura no se abre con esta etiqueta → «No se ha podido abrir la clave de este grupo».
+```
+
+`K_G` y las envolturas serán otras en cada ejecución. La aplicación nunca
+muestra, guarda ni envía `K_G`: el script la imprime solo para poder comparar.
+
 ## Qué es provisional y qué falta
 
 | Pieza | Estado | Quién |
@@ -429,7 +543,8 @@ Ver_KS(M_U, σ_U) = NO válida → La clave pública de este usuario no está ce
 | Par de firma del servidor `(K_S, k_S)` | Hecho para certificados (paso 11). Falta usarlo también para firmar el JWT (ES256). | Equipo |
 | Cifrado de tarjetas con `K_U` / `k_U` | Hecho (paso 10): `K_t` AES-256 por tarjeta, GCM con datos asociados por valor, `w_U` con RSA-OAEP. | — |
 | Firma del token de sesión | Provisional HS256; falta la firma asimétrica del servidor. | Equipo |
-| Grupos de usuarios | Hechos sin criptografía (paso 12): nombre y pertenencia en claro, porque el servidor los usa para autorizar. Solo pueden ser miembros usuarios con `K_U` certificada. La clave de grupo `K_G` llega en el paso 13. | Paso 13 |
+| Grupos de usuarios | Hechos (paso 12): nombre y pertenencia en claro, porque el servidor los usa para autorizar. Solo pueden ser miembros usuarios con `K_U` certificada. | — |
+| Clave de grupo `K_G` | Hecha (paso 13): AES-256 aleatoria, envuelta con RSA-OAEP y etiqueta `L_v` para la `K_U` certificada de cada miembro; abierta en memoria como `CryptoKey` no exportable. Todavía no cifra nada (pasos 14 y 15). Falta rotarla al cambiar los miembros (paso 16) y firmar el alta para que un miembro sepa que `K_G` viene de su administrador. | Pasos 14 a 16 |
 | Datos de las tarjetas | Cifrados en el navegador; el servidor solo guarda cifrados y claves envueltas. Compartir y rotar `K_t` quedan para la fase 2. | Fase 2 |
 
 Las pruebas de contrato (`client/src/security/claves-usuario.test.js`,

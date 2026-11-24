@@ -1,16 +1,21 @@
 import { useEffect, useState } from 'react';
-import { ForbiddenError, listUsers } from '../api/admin-users.js';
+import { ForbiddenError, getCertifiedPublicKeys, listUsers } from '../api/admin-users.js';
 import { createGroup, deleteGroup, listAdminGroups } from '../api/groups.js';
 import { SessionExpiredError } from '../api/http.js';
+import { envolverClaveParaMiembros } from '../security/claves-grupo.js';
+import { obtenerClaveServidor } from '../security/clave-servidor.js';
 
 const MAX_NAME_LENGTH = 100;
 export const NO_MEMBERS_SELECTED = 'Elige al menos un miembro además de ti.';
+export const SELF_NOT_FOUND = 'No se ha encontrado tu usuario en la lista. Recarga la página.';
 
 /**
- * Sección «Grupos» del panel de administración (paso 12): crear un grupo con
- * casillas de miembros, ver los que he creado y borrarlos con confirmación.
- * Solo se monta para administradores; el servidor comprueba el rol y que
- * el grupo sea mío en cada petición.
+ * Sección «Grupos» del panel de administración (pasos 12 y 13): crear un
+ * grupo con casillas de miembros, ver los que he creado y borrarlos con
+ * confirmación. Al crear, el navegador pide las claves públicas certificadas
+ * de todos los miembros (yo incluido), verifica cada σ_U con K_S, genera K_G
+ * y envía solo sus envolturas. Solo se monta para administradores; el
+ * servidor comprueba el rol y que el grupo sea mío en cada petición.
  * `currentEmail` (yo) se excluye de las casillas porque el servidor me añade siempre.
  */
 export default function GroupAdminPanel({ currentEmail, onSessionExpired }) {
@@ -74,9 +79,21 @@ export default function GroupAdminPanel({ currentEmail, onSessionExpired }) {
       setAlert(NO_MEMBERS_SELECTED);
       return;
     }
+    const self = users.find((user) => user.email === currentEmail);
+    if (!self) {
+      setAlert(SELF_NOT_FOUND);
+      return;
+    }
     setCreating(true);
     try {
-      const group = await createGroup({ name: name.trim(), memberIds: [...selected] });
+      const miembros = [self, ...users.filter((user) => selected.has(user.id))];
+      const [K_S, claves] = await Promise.all([
+        obtenerClaveServidor(),
+        getCertifiedPublicKeys(miembros.map((user) => user.id)),
+      ]);
+      // Verifica σ_U de cada uno y envuelve K_G; si alguno falla, no se envía nada.
+      const members = await envolverClaveParaMiembros(K_S, miembros, claves);
+      const group = await createGroup({ name: name.trim(), members });
       setGroups((current) => [...current, group]);
       setName('');
       setSelected(new Set());
@@ -183,7 +200,7 @@ export default function GroupAdminPanel({ currentEmail, onSessionExpired }) {
             ))}
           </fieldset>
           <button type="submit" disabled={creating}>
-            {creating ? 'Creando…' : 'Crear grupo'}
+            {creating ? 'Verificando claves…' : 'Crear grupo'}
           </button>
         </form>
       )}

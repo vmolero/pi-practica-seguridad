@@ -1,5 +1,5 @@
-// Grupos de usuarios (paso 12). Sin criptografía: la clave de grupo K_G
-// llega en el paso 13.
+// Grupos de usuarios (pasos 12 y 13). Esta capa solo transporta: K_G se
+// genera, envuelve y abre en security/claves-grupo.js.
 
 import { ForbiddenError } from './admin-users.js';
 import { SessionExpiredError, apiFetch } from './http.js';
@@ -33,7 +33,11 @@ async function request(path, options = {}) {
   return response;
 }
 
-/** Grupos a los que pertenezco: [{ id, name, createdBy: { id, name }, members }]. */
+/**
+ * Grupos a los que pertenezco:
+ * [{ id, name, keyVersion, wrappedKey, createdBy: { id, name }, members }],
+ * con wrappedKey = mi envoltura de K_G (w_G,U).
+ */
 export async function listMyGroups() {
   return (await (await request(MY_GROUPS_PATH)).json()).groups;
 }
@@ -44,14 +48,15 @@ export async function listAdminGroups() {
 }
 
 /**
- * Crea un grupo. `memberIds` son los otros miembros: el servidor añade
- * siempre a quien lo crea. Devuelve el grupo creado.
+ * Crea un grupo. `members` = [{ id, wrappedKey }] con todos los miembros,
+ * quien lo crea incluido (envolverClaveParaMiembros). Devuelve el grupo
+ * creado, sin envolturas.
  */
-export async function createGroup({ name, memberIds }) {
+export async function createGroup({ name, members }) {
   const response = await request(ADMIN_GROUPS_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, memberIds }),
+    body: JSON.stringify({ name, members: members.map(({ id, wrappedKey }) => ({ id, wrappedKey })) }),
   });
   return response.json();
 }

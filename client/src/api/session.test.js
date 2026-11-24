@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import {
+  clearGroupKeys,
   clearSession,
+  getGroupKey,
   getDataKey,
   getToken,
   getUserKeys,
   setDataKey,
+  setGroupKey,
   setToken,
   setUserKeys,
 } from './session.js';
@@ -37,5 +40,24 @@ describe('sesión en memoria', () => {
     assert.equal(getDataKey(), null);
     assert.equal(getUserKeys(), null);
     assert.deepEqual(K_D, new Uint8Array(16));
+  });
+
+  it('guarda las claves de grupo por id y clearSession las suelta todas', () => {
+    const K_G1 = { type: 'secret', id: 1 };
+    setGroupKey(1, K_G1);
+    setGroupKey(2, { type: 'secret', id: 2 });
+    assert.equal(getGroupKey(1), K_G1);
+    assert.equal(getGroupKey(3), null);
+    clearSession();
+    assert.equal(getGroupKey(1), null);
+    assert.equal(getGroupKey(2), null);
+  });
+
+  it('clearGroupKeys suelta solo las claves de grupo', () => {
+    setToken('jwt');
+    setGroupKey(1, { type: 'secret' });
+    clearGroupKeys();
+    assert.equal(getGroupKey(1), null);
+    assert.equal(getToken(), 'jwt');
   });
 });

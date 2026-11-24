@@ -1,8 +1,13 @@
-// Repositorio de grupos de usuarios (paso 12) sobre USER_GROUP y GROUP_MEMBER.
-// Sin criptografía: el paso 13 añadirá a GROUP_MEMBER la clave de grupo K_G
-// envuelta para cada miembro.
+// Repositorio de grupos de usuarios (pasos 12 y 13) sobre USER_GROUP y
+// GROUP_MEMBER. Cada fila de GROUP_MEMBER guarda la clave de grupo K_G
+// envuelta para ese miembro (wrappedGroupKey) y su versión (keyVersion). El
+// servidor no puede abrir ninguna: solo comprueba su tamaño.
+
+import { Buffer } from 'node:buffer';
+import { createPublicKey } from 'node:crypto';
 
 const GROUP_COLUMNS = ['USER_GROUP.id', 'USER_GROUP.name', 'USER_GROUP.createdBy', 'USER_GROUP.keyVersion', 'USER_GROUP.createdAt'];
+const INITIAL_KEY_VERSION = 1;
 const MEMBER_COLUMNS = ['GROUP_MEMBER.groupId', 'USER.id', 'USER.name', 'USER.email'];
 
 /** Algún miembro no existe o no tiene clave pública certificada (paso 11). */
@@ -10,6 +15,26 @@ export class MissingMembersError extends Error {
   constructor() {
     super('Algún miembro no existe o no tiene clave certificada');
     this.name = 'MissingMembersError';
+  }
+}
+
+/** Alguna envoltura no mide lo que el módulo RSA de la clave de su miembro. */
+export class InvalidWrappedKeysError extends Error {
+  constructor() {
+    super('Alguna clave de grupo envuelta no es válida');
+    this.name = 'InvalidWrappedKeysError';
+  }
+}
+
+// Bytes del módulo RSA de K_U (SPKI en base64): lo que mide RSA-OAEP(K_U, ·).
+// null si la clave guardada no es RSA o no se puede leer.
+function rsaModulusBytes(publicKey) {
+  try {
+    const key = createPublicKey({ key: Buffer.from(publicKey, 'base64'), format: 'der', type: 'spki' });
+    if (key.asymmetricKeyType !== 'rsa') return null;
+    return key.asymmetricKeyDetails.modulusLength / 8;
+  } catch {
+    return null;
   }
 }
 
@@ -53,24 +78,36 @@ async function withMembers(db, groups) {
 export function createGroupRepository(knex) {
   return {
     /**
-     * Crea el grupo `name` con `createdBy` como creador y `memberIds` (que
-     * ya incluye al creador, sin repetidos) como miembros, en una
-     * transacción. Dentro de la misma transacción comprueba que todos los
-     * miembros existen y tienen clave pública y certificado; si no, lanza
-     * MissingMembersError y no guarda nada. Devuelve el grupo con miembros.
+     * Crea el grupo `name` con `createdBy` como creador y `members` = [{ id,
+     * wrappedKey }] (que ya incluye al creador, sin repetidos), con la clave
+     * en la versión 1, en una transacción. Dentro de la misma transacción
+     * comprueba que todos los miembros existen y tienen clave pública y
+     * certificado (si no, MissingMembersError) y que cada wrappedKey mide
+     * exactamente el módulo RSA de su K_U (si no, InvalidWrappedKeysError).
+     * Si algo falla no guarda nada. Devuelve el grupo con miembros.
      */
-    async createWithMembers({ name, createdBy, memberIds }) {
+    async createWithMembers({ name, createdBy, members }) {
       return knex.transaction(async (trx) => {
-        const { count } = await trx('USER')
-          .count({ count: 'id' })
-          .whereIn('id', memberIds)
+        const ids = members.map((member) => member.id);
+        const keys = await trx('USER')
+          .select('id', 'publicKey')
+          .whereIn('id', ids)
           .whereNotNull('publicKey')
-          .whereNotNull('publicKeyCertificate')
-          .first();
-        if (Number(count) !== memberIds.length) throw new MissingMembersError();
+          .whereNotNull('publicKeyCertificate');
+        if (keys.length !== ids.length) throw new MissingMembersError();
 
-        const [{ id }] = await trx('USER_GROUP').insert({ name, createdBy }).returning('id');
-        await trx('GROUP_MEMBER').insert(memberIds.map((userId) => ({ groupId: id, userId })));
+        const modulusById = new Map(keys.map(({ id, publicKey }) => [id, rsaModulusBytes(publicKey)]));
+        for (const { id, wrappedKey } of members) {
+          if (Buffer.from(wrappedKey, 'base64').length !== modulusById.get(id)) throw new InvalidWrappedKeysError();
+        }
+
+        const [{ id }] = await trx('USER_GROUP').insert({ name, createdBy, keyVersion: INITIAL_KEY_VERSION }).returning('id');
+        await trx('GROUP_MEMBER').insert(members.map((member) => ({
+          groupId: id,
+          userId: member.id,
+          wrappedGroupKey: member.wrappedKey,
+          keyVersion: INITIAL_KEY_VERSION,
+        })));
 
         const group = await trx('USER_GROUP').select(GROUP_COLUMNS).where({ id }).first();
         const [created] = await withMembers(trx, [group]);
@@ -86,13 +123,17 @@ export function createGroupRepository(knex) {
 
     /**
      * Grupos de los que `userId` es miembro, ordenados por id, con el nombre
-     * del creador (creatorName) y sus miembros.
+     * del creador (creatorName), la envoltura de K_G de `userId`
+     * (wrappedKey, de su propia fila) y los miembros. Nunca las envolturas
+     * de los demás.
      */
     async listForMember(userId) {
       const groups = await knex('USER_GROUP')
+        .join('GROUP_MEMBER as mine', function joinMine() {
+          this.on('mine.groupId', '=', 'USER_GROUP.id').andOnVal('mine.userId', '=', userId);
+        })
         .join('USER as creator', 'creator.id', 'USER_GROUP.createdBy')
-        .select([...GROUP_COLUMNS, 'creator.name as creatorName'])
-        .whereIn('USER_GROUP.id', knex('GROUP_MEMBER').select('groupId').where({ userId }))
+        .select([...GROUP_COLUMNS, 'creator.name as creatorName', 'mine.wrappedGroupKey as wrappedKey'])
         .orderBy('USER_GROUP.id');
       return withMembers(knex, groups);
     },

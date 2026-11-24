@@ -90,6 +90,15 @@ export class InvalidGroupMembersError extends Error {
   }
 }
 
+// Alguna envoltura de K_G no mide lo que el módulo RSA de la clave pública
+// de su miembro (paso 13).
+export class InvalidGroupKeysError extends Error {
+  constructor() {
+    super('Alguna clave de grupo envuelta no es válida');
+    this.name = 'InvalidGroupKeysError';
+  }
+}
+
 // Se intenta borrar un usuario que pertenece a algún grupo (paso 12).
 export class UserInGroupError extends Error {
   constructor() {

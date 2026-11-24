@@ -270,7 +270,17 @@ Para **crear un grupo**:
 1. Escribe el **nombre del grupo** (de 1 a 100 caracteres).
 2. Marca a los miembros en la lista de usuarios. Tú no apareces en ella
    porque te añade siempre como miembro. Hace falta marcar al menos a uno.
-3. Pulsa **Crear grupo**. El grupo aparece en la lista con todos sus miembros.
+3. Pulsa **Crear grupo**. Mientras el botón dice **Verificando claves…**, tu
+   navegador comprueba que la clave pública de cada miembro, la tuya
+   incluida, está certificada por el servidor. Después genera la **clave del
+   grupo** y la cifra para cada miembro. El servidor solo recibe la clave
+   cifrada y no la puede leer. El grupo aparece en la lista con todos sus
+   miembros.
+
+Si la clave de algún miembro no está certificada, el grupo **no se crea** y
+el mensaje dice de quién se trata. Puede ser un usuario creado antes de que
+existieran los certificados, o una clave alterada en el servidor: avisa a
+quien mantiene el sistema antes de volver a intentarlo.
 
 > **Aviso:** el nombre del grupo se guarda **sin cifrar**. No pongas en él
 > datos sensibles (números de tarjeta, importes, nombres de clientes…).
@@ -285,8 +295,11 @@ la clave del grupo.
 | Mensaje | Causa |
 | --- | --- |
 | *Elige al menos un miembro además de ti.* | No has marcado a nadie. |
+| *La clave de <nombre> no está certificada por el servidor.* | Ese usuario no tiene clave pública certificada, o su clave no coincide con el certificado. Tu navegador no ha enviado nada. |
+| *No se ha encontrado tu usuario en la lista. Recarga la página.* | La lista de usuarios no te incluye (por ejemplo, ha cambiado tu email). Recarga la página. |
 | *Datos de grupo no válidos* | El nombre está vacío o pasa de 100 caracteres, o hay más de 49 miembros marcados. |
-| *Algún miembro no existe o no tiene clave certificada* | Algún usuario marcado se ha borrado mientras tanto o no tiene clave pública certificada (usuarios creados antes del paso 11 sin certificar). Ningún grupo se ha creado. |
+| *Algún miembro no existe o no tiene clave certificada* | Algún usuario marcado se ha borrado mientras tanto o ha perdido su clave. Ningún grupo se ha creado. |
+| *Alguna clave de grupo envuelta no es válida* | La clave de grupo cifrada para algún miembro no tiene el tamaño correcto. No debería ocurrir desde el panel; vuelve a intentarlo. Ningún grupo se ha creado. |
 | *Grupo no encontrado* | El grupo ya no existe (por ejemplo, lo has borrado en otra pestaña). |
 | *No tienes permiso para gestionar grupos.* | Tu cuenta ya no es de administrador. |
 
@@ -386,6 +399,21 @@ con los grupos a los que pertenecen. De cada uno se ve el nombre, quién lo
 administra y sus miembros. Si no perteneces a ninguno, el panel muestra *No
 perteneces a ningún grupo*. Los grupos los crea un administrador; tú no
 puedes crearlos ni salir de ellos.
+
+Al cargar el panel, tu navegador abre con tu clave privada la **clave de
+cada grupo** y la guarda solo en memoria hasta que cierres sesión. Cada grupo
+lo indica:
+
+- **Clave del grupo abierta:** todo correcto. La usarán las tarjetas y el
+  contrato del grupo cuando estén disponibles.
+- **No se ha podido abrir la clave de este grupo:** la clave cifrada para ti
+  falta, está dañada o no se cifró con tu clave. Los demás grupos y tu sesión
+  siguen funcionando. Avisa al administrador del grupo: tendrá que borrarlo y
+  crearlo de nuevo.
+
+> **Nota para quien mantiene el sistema:** la migración del paso 13 se niega
+> a aplicarse si hay grupos creados antes de que existiera la clave de grupo.
+> Bórralos desde el panel, migra y créalos de nuevo.
 
 ### Pendiente
 

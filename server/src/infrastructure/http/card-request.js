@@ -5,9 +5,10 @@
 // tiene exactamente la forma y los tamaños que produce el módulo
 // client/src/security/tarjetas-cifradas.js.
 
+import { base64Length } from './base64.js';
+
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 
 const IV_LENGTH = 12;
 const TAG_LENGTH = 16;
@@ -25,13 +26,6 @@ function isPlainObject(value) {
 
 function hasOnlyFields(body, allowed) {
   return Object.keys(body).every((key) => allowed.has(key));
-}
-
-// Bytes que codifica un base64 válido, o -1 si no lo es.
-function base64Length(value) {
-  if (typeof value !== 'string' || value.length % 4 !== 0 || !BASE64.test(value)) return -1;
-  const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
-  return (value.length / 4) * 3 - padding;
 }
 
 function isBase64Of(value, length) {

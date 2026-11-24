@@ -6,9 +6,12 @@
 //          Nunca sale del navegador; solo vive hasta que se abre k_U.
 //   claves { publicKey: K_U, privateKey: k_U } como CryptoKey no exportables,
 //          abiertas en el login y usadas mientras dura la sesión.
+//   K_G    Clave de cada grupo (paso 13): groupId → CryptoKey AES-GCM no
+//          exportable (wrapKey/unwrapKey), abierta con k_U tras el login.
 let token = null;
 let dataKey = null;
 let userKeys = null;
+const groupKeys = new Map();
 
 export function setToken(value) {
   token = value;
@@ -38,10 +41,26 @@ export function getUserKeys() {
   return userKeys;
 }
 
-/** Descarta el token, borra K_D de la memoria y suelta las claves del usuario. */
+export function setGroupKey(groupId, key) {
+  groupKeys.set(groupId, key);
+}
+
+export function getGroupKey(groupId) {
+  return groupKeys.get(groupId) ?? null;
+}
+
+export function clearGroupKeys() {
+  groupKeys.clear();
+}
+
+/**
+ * Descarta el token, borra K_D de la memoria y suelta las claves del usuario
+ * y las de sus grupos.
+ */
 export function clearSession() {
   token = null;
   if (dataKey) dataKey.fill(0);
   dataKey = null;
   userKeys = null;
+  groupKeys.clear();
 }

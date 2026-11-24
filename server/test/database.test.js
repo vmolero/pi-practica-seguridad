@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
+import { createRequire } from 'node:module';
 import { createTestDatabase, TEST_SIGNING_PUBLIC_KEY_PEM } from './helpers.js';
+
+const require = createRequire(import.meta.url);
+const { PENDING_GROUPS_MESSAGE } = require('../migrations/20261125120000_add_group_member_keys.cjs');
 
 const KEY_COLUMNS = ['publicKey', 'encryptedPrivateKey', 'privateKeyIv'];
 
@@ -10,6 +14,7 @@ const MIGRATION = {
   encryptedCards: '20261110180000_encrypt_card_columns.cjs',
   certificate: '20261124180000_add_public_key_certificate.cjs',
   groups: '20261125090000_create_group_tables.cjs',
+  groupKeys: '20261125120000_add_group_member_keys.cjs',
 };
 
 async function userColumns(knex) {
@@ -231,6 +236,9 @@ describe('migración del certificado de clave pública (paso 11)', () => {
   });
 });
 
+// Envoltura de K_G de relleno: la base de datos no la interpreta.
+const WRAPPED = { wrappedGroupKey: 'AAAA', keyVersion: 1 };
+
 describe('migración de los grupos (paso 12)', () => {
   let database;
   let admin;
@@ -246,7 +254,7 @@ describe('migración de los grupos (paso 12)', () => {
 
   const createGroup = async (knex) => {
     const [{ id }] = await knex('USER_GROUP').insert({ name: 'Viajes', createdBy: admin.id }).returning('id');
-    await knex('GROUP_MEMBER').insert([{ groupId: id, userId: admin.id }, { groupId: id, userId: employee.id }]);
+    await knex('GROUP_MEMBER').insert([admin.id, employee.id].map((userId) => ({ groupId: id, userId, ...WRAPPED })));
     return id;
   };
 
@@ -279,7 +287,7 @@ describe('migración de los grupos (paso 12)', () => {
   it('no admite el mismo miembro dos veces en un grupo', async () => {
     const { knex } = database;
     const id = await createGroup(knex);
-    await assert.rejects(knex('GROUP_MEMBER').insert({ groupId: id, userId: employee.id }), /UNIQUE|PRIMARY/);
+    await assert.rejects(knex('GROUP_MEMBER').insert({ groupId: id, userId: employee.id, ...WRAPPED }), /UNIQUE|PRIMARY/);
     await knex('USER_GROUP').where({ id }).del();
   });
 
@@ -291,5 +299,73 @@ describe('migración de los grupos (paso 12)', () => {
     await knex.migrate.latest();
     assert.ok(await knex.schema.hasTable('USER_GROUP'));
     assert.ok(await knex.schema.hasTable('GROUP_MEMBER'));
+  });
+});
+
+describe('migración de las claves de grupo (paso 13)', () => {
+  let database;
+  let admin;
+  let employee;
+
+  before(async () => {
+    database = await createTestDatabase();
+    admin = await database.knex('USER').where({ email: 'admin@empresa.com' }).first();
+    employee = await database.knex('USER').where({ email: 'empleado@empresa.com' }).first();
+  });
+
+  after(() => database.cleanup());
+
+  const newGroup = async (knex) => (await knex('USER_GROUP').insert({ name: 'Viajes', createdBy: admin.id }).returning('id'))[0].id;
+  const memberIndexes = async (knex) => (await knex.raw("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'GROUP_MEMBER'")).map((index) => index.name);
+
+  it('GROUP_MEMBER guarda wrappedGroupKey y keyVersion, obligatorios', async () => {
+    const { knex } = database;
+    const columns = await knex('GROUP_MEMBER').columnInfo();
+    assert.equal(columns.wrappedGroupKey.nullable, false);
+    assert.equal(columns.keyVersion.nullable, false);
+    const id = await newGroup(knex);
+    await assert.rejects(knex('GROUP_MEMBER').insert({ groupId: id, userId: admin.id, keyVersion: 1 }), /NOT NULL/);
+    await assert.rejects(knex('GROUP_MEMBER').insert({ groupId: id, userId: admin.id, wrappedGroupKey: 'AAAA' }), /NOT NULL/);
+    await knex('GROUP_MEMBER').insert({ groupId: id, userId: admin.id, ...WRAPPED });
+    assert.deepEqual(
+      await knex('GROUP_MEMBER').select('wrappedGroupKey', 'keyVersion').where({ groupId: id }),
+      [{ wrappedGroupKey: 'AAAA', keyVersion: 1 }],
+    );
+    await knex('USER_GROUP').where({ id }).del();
+  });
+
+  it('mantiene RESTRICT, CASCADE, la clave primaria y el índice por usuario', async () => {
+    const { knex } = database;
+    const id = await newGroup(knex);
+    await knex('GROUP_MEMBER').insert([admin.id, employee.id].map((userId) => ({ groupId: id, userId, ...WRAPPED })));
+    await assert.rejects(knex('USER').where({ id: employee.id }).del(), /FOREIGN KEY/);
+    await assert.rejects(knex('GROUP_MEMBER').insert({ groupId: id, userId: employee.id, ...WRAPPED }), /UNIQUE|PRIMARY/);
+    assert.ok((await memberIndexes(knex)).includes('group_member_user_id'));
+    await knex('USER_GROUP').where({ id }).del();
+    assert.deepEqual(await knex('GROUP_MEMBER').where({ groupId: id }), []);
+  });
+
+  it('el rollback conserva la pertenencia y descarta las envolturas', async () => {
+    const { knex } = database;
+    const id = await newGroup(knex);
+    await knex('GROUP_MEMBER').insert({ groupId: id, userId: employee.id, ...WRAPPED });
+    await rollbackThrough(knex, MIGRATION.groupKeys);
+    assert.deepEqual(Object.keys(await knex('GROUP_MEMBER').columnInfo()).sort(), ['createdAt', 'groupId', 'userId']);
+    assert.equal((await knex('GROUP_MEMBER').where({ groupId: id })).length, 1);
+    await assert.rejects(knex('USER').where({ id: employee.id }).del(), /FOREIGN KEY/);
+    assert.ok((await memberIndexes(knex)).includes('group_member_user_id'));
+  });
+
+  it('se niega a migrar si quedan grupos sin clave, sin borrar nada', async () => {
+    const { knex } = database;
+    // Sigue el grupo del test anterior, creado con el esquema del paso 12.
+    await assert.rejects(knex.migrate.latest(), (error) => error.message.includes(PENDING_GROUPS_MESSAGE));
+    assert.ok(!(await appliedMigrations(knex)).includes(MIGRATION.groupKeys));
+    assert.equal(Number((await knex('USER_GROUP').count({ n: 'id' }).first()).n), 1);
+    assert.equal((await knex('GROUP_MEMBER')).length, 1);
+
+    await knex('USER_GROUP').del();
+    await knex.migrate.latest();
+    assert.ok((await appliedMigrations(knex)).includes(MIGRATION.groupKeys));
   });
 });

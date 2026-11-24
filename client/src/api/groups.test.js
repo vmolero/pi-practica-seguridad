@@ -37,12 +37,13 @@ describe('api/groups', () => {
     assert.equal(new Headers(calls[0].options.headers).get('Authorization'), 'Bearer jwt-de-prueba');
   });
 
-  it('createGroup envía solo name y memberIds en JSON', async () => {
+  it('createGroup envía solo name y members { id, wrappedKey } en JSON', async () => {
     stubFetch({ status: 201, body: { id: 3 } });
-    assert.deepEqual(await createGroup({ name: 'G', memberIds: [2, 5], extra: 'x' }), { id: 3 });
+    const members = [{ id: 2, wrappedKey: 'w2', K_U: 'no se envía' }, { id: 5, wrappedKey: 'w5' }];
+    assert.deepEqual(await createGroup({ name: 'G', members, extra: 'x' }), { id: 3 });
     assert.equal(calls[0].path, '/api/private/admin/groups');
     assert.equal(calls[0].options.method, 'POST');
-    assert.deepEqual(JSON.parse(calls[0].options.body), { name: 'G', memberIds: [2, 5] });
+    assert.deepEqual(JSON.parse(calls[0].options.body), { name: 'G', members: [{ id: 2, wrappedKey: 'w2' }, { id: 5, wrappedKey: 'w5' }] });
   });
 
   it('deleteGroup codifica el id en la ruta', async () => {
@@ -66,7 +67,7 @@ describe('api/groups', () => {
   it('400, 404 y 409 muestran el mensaje del servidor', async () => {
     for (const [status, error] of [[400, 'Datos de grupo no válidos'], [404, 'Grupo no encontrado'], [409, 'El usuario pertenece a algún grupo']]) {
       stubFetch({ status, body: { error } });
-      await assert.rejects(createGroup({ name: 'G', memberIds: [2] }), new RegExp(error));
+      await assert.rejects(createGroup({ name: 'G', members: [{ id: 2, wrappedKey: 'w' }] }), new RegExp(error));
     }
   });
 

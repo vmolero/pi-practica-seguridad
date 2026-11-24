@@ -99,6 +99,8 @@ clave pública de un miembro por la suya y leer todo lo que se le comparta.
 
 ### Paso 13 · Clave de grupo `K_G`
 
+> **Hecho** (24-nov-2026), pendiente de archivar. Cambio `openspec/changes/paso-13-clave-grupo`; código explicado en `docs/codigo-explicado/paso-13-clave-grupo.md`; revisión criptográfica en `docs/revisiones/paso-13-revision-criptografica.md`. Como en los pasos 10 y 11, la parte criptográfica la ha implementado Claude y queda justificada en esa revisión. La envoltura lleva la etiqueta OAEP `L_v = "pi-tarjetas/clave-grupo/v1:v<v>"`, que la separa de las claves de tarjeta y fija la versión.
+
 - Al crear el grupo, el navegador del administrador genera `K_G`, verifica
   `σ_U` de cada miembro (paso 11) y envía `w_G,U` para todos, él incluido.
   `GROUP_MEMBER` guarda `w_G,U` y la versión `v`.

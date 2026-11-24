@@ -115,3 +115,13 @@ salen de las anotaciones de clase.
 | `σ_U` | Certificado de la clave pública de U: firma del servidor que la ata a U | Certificado digital | T7 | Certificación |
 | SHA-256 en la firma | Función resumen | `h(M)` | T5 | Certificación |
 
+## Clave de grupo (paso 13)
+
+| Símbolo en los diagramas | Término de clase | Notación de clase | Tema | Diagramas |
+|---|---|---|---|---|
+| `K_G` | Clave simétrica (secreta) compartida por los miembros de un grupo; AES-256 aleatoria | `K` | T2, T3 | Clave de grupo |
+| `w_G,U` | `K_G` cifrada (envuelta) con la clave pública de U: `w_G,U = E_K_U(K_G)`; solo `k_U` la abre | `EKB(m)` | T4 | Clave de grupo |
+| `v` (`keyVersion`) | Versión de `K_G`; empieza en 1 y sube al rotar (paso 16) | — | No es criptográfico | Clave de grupo |
+| `L_v` | Etiqueta (*label*) de RSA-OAEP: `"pi-tarjetas/clave-grupo/v1:v<v>"`. Entra en el relleno; si no coincide al descifrar, falla. Separa las envolturas de grupo de las de tarjeta y fija la versión | — | No aparece en los apuntes | Clave de grupo |
+| `RSA-OAEP⁻¹` | Descifrado RSA con relleno OAEP con la clave privada: `K_G = D_k_U(w_G,U)` | `DkB(c)` | T4 | Clave de grupo |
+| Envolver (*wrap*) una clave | Cifrar una clave con otra clave; `CryptoKey` con usos `wrapKey`/`unwrapKey` | — | T2, T4 | Clave de grupo |

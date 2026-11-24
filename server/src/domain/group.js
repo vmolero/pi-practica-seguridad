@@ -1,9 +1,11 @@
 // Grupo de usuarios (paso 12) tal como lo devuelve el repositorio:
-// { id, name, createdBy, keyVersion, createdAt, creatorName?, members: [{ id, name, email }] }
+// { id, name, createdBy, keyVersion, createdAt, creatorName?, wrappedKey?, members: [{ id, name, email }] }
+// wrappedKey es la envoltura de K_G del usuario que pregunta (paso 13).
 //
 // Estas funciones deciden qué sale hacia el cliente. Nunca incluyen el rol
-// de los usuarios ni material de claves (claves públicas, certificados, sal,
-// hash): un miembro solo necesita saber con quién comparte el grupo.
+// de los usuarios ni material de claves de nadie más (claves públicas,
+// certificados, sal, hash, envolturas de otros miembros): un miembro solo
+// necesita saber con quién comparte el grupo y su propia envoltura de K_G.
 
 const toMember = ({ id, name, email }) => ({ id, name, email });
 
@@ -23,6 +25,8 @@ export function toMemberGroup(group) {
   return {
     id: group.id,
     name: group.name,
+    keyVersion: group.keyVersion,
+    wrappedKey: group.wrappedKey,
     createdBy: { id: group.createdBy, name: group.creatorName },
     members: group.members.map(toMember),
   };

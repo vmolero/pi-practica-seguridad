@@ -1,5 +1,7 @@
 import express, { Router } from 'express';
-import { GroupNotFoundError, InvalidGroupError, InvalidGroupMembersError } from '../../application/errors.js';
+import {
+  GroupNotFoundError, InvalidGroupError, InvalidGroupKeysError, InvalidGroupMembersError,
+} from '../../application/errors.js';
 import { parseCreateGroupRequest, parseGroupId } from './group-request.js';
 
 export const INVALID_GROUP_REQUEST = 'Datos de grupo no válidos';
@@ -39,7 +41,9 @@ export function createAdminGroupsRouter({ groupService }) {
     if (error.type === 'entity.parse.failed' || error instanceof InvalidGroupError) {
       return response.status(400).json({ error: INVALID_GROUP_REQUEST });
     }
-    if (error instanceof InvalidGroupMembersError) return response.status(400).json({ error: error.message });
+    if (error instanceof InvalidGroupMembersError || error instanceof InvalidGroupKeysError) {
+      return response.status(400).json({ error: error.message });
+    }
     if (error instanceof GroupNotFoundError) return response.status(404).json({ error: error.message });
     return next(error);
   });
