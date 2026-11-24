@@ -98,3 +98,7 @@ no lo es, SHALL rechazar la clave sin usarla.
 #### Scenario: Certificado alterado
 - **WHEN** se cambia cualquier byte del certificado
 - **THEN** la verificación falla
+
+#### Scenario: Clave certificada demasiado corta
+- **WHEN** el certificado es válido pero `publicKey` es una clave RSA de menos de 2048 bits
+- **THEN** la verificación falla y la clave no se usa

@@ -336,11 +336,14 @@ export async function verificarClavePublica(K_S, { id, email, publicKey, certifi
   const valida = await subtle.verify(ECDSA_SHA256, K_S, firma, mensaje);
   if (!valida) throw new CertificadoError();
 
+  let K_U;
   try {
-    return await importarClavePublica(publicKey);             // K_U como RSA-OAEP, uso «encrypt»
+    K_U = await importarClavePublica(publicKey);              // K_U como RSA-OAEP, uso «encrypt»
   } catch {
     throw new CertificadoError();
   }
+  if (!(K_U.algorithm.modulusLength >= BITS_MINIMOS_RSA)) throw new CertificadoError();   // ≥ 2048 bits
+  return K_U;
 }
 ```
 
@@ -349,6 +352,12 @@ export async function verificarClavePublica(K_S, { id, email, publicKey, certifi
 - La función **solo devuelve `K_U` si el certificado es válido**. No hay otra
   forma prevista de obtener la clave pública de otro usuario, así que en el
   paso 13 no se puede olvidar la comprobación.
+- Aunque el servidor solo certifica claves de 2048 bits o más, el cliente lo
+  comprueba también (`BITS_MINIMOS_RSA`). Es defensa en profundidad, añadida
+  en la [revisión criptográfica](../revisiones/paso-11-revision-criptografica.md#h2-el-cliente-no-comprobaba-el-tamaño-de-k_u-defensa-en-profundidad-corregido).
+- `subtle.verify` acepta también `(r, n − s)`, porque ECDSA es maleable.
+  Solo vale para el mismo `M_U`, así que no tiene impacto; hay un test que
+  lo fija.
 - Todos los fallos lanzan el mismo `CertificadoError`, con el mensaje «La
   clave pública de este usuario no está certificada por el servidor.».
 
@@ -356,12 +365,15 @@ export async function verificarClavePublica(K_S, { id, email, publicKey, certifi
 
 | Qué se comprueba | Test |
 |---|---|
-| Clave sustituida por otra válida, certificado de otro usuario, email o id cambiados, byte alterado, firma de otro contexto, otra clave de firma, formato DER, datos mal formados | `client/src/security/certificados.test.js` |
+| Clave sustituida por otra válida, certificado de otro usuario, email o id cambiados, byte alterado, firma de otro contexto, otra clave de firma, formato DER, datos mal formados, RSA de menos de 2048 bits, firma maleable `(r, n − s)` | `client/src/security/certificados.test.js` |
 | Mismo `M_U` en servidor y cliente; firma de Node verificada con Web Crypto | `server/test/certificate-message.test.js` |
 | Solo P-256; firmas distintas en cada llamada; el error no filtra la clave | `server/test/signing-service.test.js` |
-| `401`, `403`, `400`; respuesta sin sal, hash ni `c_kU`; alta certificada; clave cambiada en la BD detectada | `server/test/admin-users.test.js` |
+| `401`, `403`, `400`; respuesta sin sal, hash ni `c_kU`; alta certificada; clave cambiada en la BD detectada; renombrar no rompe el certificado | `server/test/admin-users.test.js` |
 | Transacción del alta: si la firma falla no queda usuario | `server/test/user-repository.test.js`, `server/test/user-admin-service.test.js` |
 | La migración y la semilla certifican | `server/test/database.test.js` |
+
+La revisión criptográfica completa (20 comprobaciones, hallazgos y evidencias)
+está en [revisiones/paso-11-revision-criptografica.md](../revisiones/paso-11-revision-criptografica.md).
 
 ## 10. Reprodúcelo tú
 

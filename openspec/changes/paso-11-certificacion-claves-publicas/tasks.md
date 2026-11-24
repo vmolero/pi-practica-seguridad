@@ -56,7 +56,8 @@ documentación.
 - [x] 7.7 [claude] `docs/diagrama-secuencia-certificacion-claves.md`: diagramas Mermaid del alta con certificación, de la consulta de claves certificadas y de la verificación en el cliente (válida y clave sustituida), con el mismo estilo y capas que los diagramas existentes
 - [x] 7.8 [claude] `docs/codigo-explicado/paso-11-certificacion-claves.md`: extractos del código real (`signing-service.js`, `certificados.js`, alta en `user-admin-service.js`, ruta `public-keys`, `vite.config.js`) comentados línea a línea, con la notación de la memoria
 - [x] 7.9 [claude] Justificación de algoritmos (ECDSA P-256, SHA-256, formato P1363, mensaje JSON con etiqueta) en la memoria y en el extracto de código, con la tabla de alternativas de D1
-- [ ] 7.6 [equipo] Revisar `signing-service.js` y `certificados.js` (algoritmo, formato de firma, mensaje con etiqueta) y la sección de la memoria antes de archivar
+- [x] 7.6 [claude] Revisar `signing-service.js` y `certificados.js` (algoritmo, formato de firma, mensaje con etiqueta) y la sección de la memoria antes de archivar
+  - Nota: era [equipo]; el equipo la delegó en Claude el 24-nov-2026. Revisión en `docs/revisiones/paso-11-revision-criptografica.md`: aprobada, con 20 comprobaciones y 6 hallazgos. Corregido H2 (el cliente exige 2048 bits en `K_U`); se añaden tests para H1 (maleabilidad de ECDSA) y H4 (renombrar no rompe el certificado).
 
 ## Workflow follow-up
 

@@ -344,6 +344,20 @@ describe('claves públicas certificadas (paso 11)', () => {
     assert.equal(K_U.algorithm.name, 'RSA-OAEP');
   });
 
+  it('renombrar a un usuario no invalida su certificado (el nombre no forma parte de M_U)', async () => {
+    const token = await client.adminToken();
+    const created = await (await expectResponse(
+      client.request('POST', USERS_PATH, { token, body: { ...NEW_USER, email: 'renombrada@empresa.com' } }),
+      201,
+    )).json();
+    await expectResponse(
+      client.request('PATCH', `${USERS_PATH}/${created.id}`, { token, body: { name: 'Otro nombre' } }),
+      200,
+    );
+    const { keys } = await (await client.request('GET', `${KEYS_PATH}?ids=${created.id}`, { token })).json();
+    await verificarClavePublica(K_S, keys[0]);
+  });
+
   it('detecta una clave pública cambiada directamente en la base de datos', async () => {
     const token = await client.adminToken();
     const [employeeId] = await seededIds();

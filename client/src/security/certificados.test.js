@@ -58,6 +58,21 @@ describe('verificarClavePublica', () => {
     await rechaza({ ...ana, certificate: firmar(otraEtiqueta) });
   });
 
+  it('acepta la firma maleable (r, n − s) del mismo M_U, pero no le sirve a otro usuario', async () => {
+    // ECDSA es maleable: si (r, s) es válida, (r, n − s) también. Web Crypto no
+    // exige «s baja», así que hay dos certificados válidos para el mismo M_U.
+    // No es un fallo: ninguno sirve para otro mensaje. Sí obliga a no usar σ_U
+    // como identificador único (no se hace en ninguna parte).
+    const n = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551n;
+    const firma = Buffer.from(certificar(ana), 'base64');
+    const s = BigInt(`0x${firma.subarray(32).toString('hex')}`);
+    const otraS = Buffer.from((n - s).toString(16).padStart(64, '0'), 'hex');
+    const maleable = Buffer.concat([firma.subarray(0, 32), otraS]).toString('base64');
+    assert.notEqual(maleable, firma.toString('base64'));
+    await verificarClavePublica(K_S, { ...ana, certificate: maleable });
+    await rechaza({ ...bea, certificate: maleable });
+  });
+
   it('rechaza un certificado firmado por otra clave', async () => {
     await rechaza({ ...ana, certificate: certificar(ana, otroServidor.privateKey) });
   });
@@ -73,6 +88,13 @@ describe('verificarClavePublica', () => {
     await rechaza({ ...ana, publicKey: undefined, certificate });
     await rechaza({ ...ana, id: '3', certificate });
     await rechaza(undefined);
+  });
+
+  it('rechaza una clave RSA de menos de 2048 bits aunque esté certificada', async () => {
+    const corta = generateKeyPairSync('rsa', { modulusLength: 1024 }).publicKey
+      .export({ type: 'spki', format: 'der' }).toString('base64');
+    const usuario = { ...ana, publicKey: corta };
+    await rechaza({ ...usuario, certificate: certificar(usuario) });
   });
 
   it('rechaza una clave que verifica pero no es RSA-OAEP', async () => {

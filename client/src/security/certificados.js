@@ -26,6 +26,9 @@ export const ETIQUETA_CERTIFICADO = 'pi-tarjetas/clave-publica/v1';
 const ECDSA_P256 = { name: 'ECDSA', namedCurve: 'P-256' };
 const ECDSA_SHA256 = { name: 'ECDSA', hash: 'SHA-256' };
 const LONGITUD_FIRMA = 64;
+// Mismo mínimo que exige el servidor en el alta (user-request.js). El servidor
+// solo certifica claves que lo cumplen, pero el cliente no depende de ello.
+const BITS_MINIMOS_RSA = 2048;
 
 export const CERTIFICADO_ERROR = 'La clave pública de este usuario no está certificada por el servidor.';
 
@@ -58,7 +61,8 @@ export async function importarClaveServidor(pemOBase64) {
 /**
  * Verifica σ_U con K_S y, solo si es válida, devuelve K_U importada como
  * CryptoKey RSA-OAEP de cifrado. Lanza CertificadoError si falta algún dato,
- * si la firma no mide 64 bytes o si no verifica.
+ * si la firma no mide 64 bytes, si no verifica o si K_U tiene menos de
+ * 2048 bits.
  */
 export async function verificarClavePublica(K_S, { id, email, publicKey, certificate } = {}) {
   let mensaje;
@@ -74,9 +78,12 @@ export async function verificarClavePublica(K_S, { id, email, publicKey, certifi
   const valida = await subtle.verify(ECDSA_SHA256, K_S, firma, mensaje);
   if (!valida) throw new CertificadoError();
 
+  let K_U;
   try {
-    return await importarClavePublica(publicKey);
+    K_U = await importarClavePublica(publicKey);
   } catch {
     throw new CertificadoError();
   }
+  if (!(K_U.algorithm.modulusLength >= BITS_MINIMOS_RSA)) throw new CertificadoError();
+  return K_U;
 }

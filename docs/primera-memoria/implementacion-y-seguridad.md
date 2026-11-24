@@ -1369,7 +1369,7 @@ Ver_KS(M, σ): e = SHA-256(M);  w = s⁻¹ mod n
    `id`, `email`, `K_U` y `σ_U`.
 3. **Verificación.** El navegador reconstruye `M_U` con lo recibido y
    comprueba `Ver_KS(M_U, σ_U)`. Solo si es válida importa `K_U`, como
-   RSA-OAEP y solo para cifrar. Si no, lanza `CertificadoError` y la clave no
+   RSA-OAEP y solo para cifrar, y exige que tenga al menos 2048 bits. Si no, lanza `CertificadoError` y la clave no
    se usa.
 
 ### Justificación de los algoritmos
@@ -1415,9 +1415,14 @@ Los tests cubren:
   ni `c_kU`.
 - El alta es atómica.
 - La migración y la semilla certifican.
+- Una `K_U` certificada de menos de 2048 bits se rechaza.
+- La firma maleable `(r, n − s)` solo vale para el mismo `M_U`.
 
 Además hay un test cruzado: una firma hecha en Node se verifica en Web Crypto,
-y los dos lados construyen el mismo `M_U`. Ver la tabla del
+y los dos lados construyen el mismo `M_U`. La revisión criptográfica de
+este paso, con sus evidencias y hallazgos, está en
+[revisiones/paso-11-revision-criptografica.md](../revisiones/paso-11-revision-criptografica.md).
+Ver también la tabla del
 [código explicado](../codigo-explicado/paso-11-certificacion-claves.md#9-tests-de-seguridad).
 
 ### Lo que este paso no protege

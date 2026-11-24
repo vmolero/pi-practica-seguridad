@@ -202,6 +202,7 @@ usar la ruta nueva.
 
 ## Open Questions
 
-- ¿El equipo quiere escribir a mano `firmar` y `verificar` (capa de
-  seguridad) o revisar la versión de Claude, como en el paso 10? `tasks.md`
-  asume lo segundo.
+- ~~¿El equipo quiere escribir a mano `firmar` y `verificar` (capa de
+  seguridad) o revisar la versión de Claude, como en el paso 10?~~ Resuelta
+  el 24-nov-2026: el equipo delega también la revisión en Claude, que queda
+  documentada en `docs/revisiones/paso-11-revision-criptografica.md`.
