@@ -4,7 +4,7 @@ Extractos del código real del paso 11, en el orden en que se ejecutan, con
 la notación de la memoria. El diagrama de secuencia está en
 [diagrama-secuencia-certificacion-claves.md](../diagrama-secuencia-certificacion-claves.md)
 y el cambio OpenSpec en
-`openspec/changes/paso-11-certificacion-claves-publicas/`.
+`openspec/changes/archive/2026-11-24-paso-11-certificacion-claves-publicas/` (archivado; spec vigente en `openspec/specs/certificacion-claves/spec.md`).
 
 | Símbolo | Qué es | Dónde vive |
 |---|---|---|

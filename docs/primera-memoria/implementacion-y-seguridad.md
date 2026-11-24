@@ -1391,7 +1391,7 @@ Ver_KS(M, σ): e = SHA-256(M);  w = s⁻¹ mod n
   firma, de modo que una firma de `k_S` para el JWT no vale como certificado.
 
 La comparación completa con Ed25519 y RSA-PSS está en el diseño del cambio
-(`openspec/changes/paso-11-certificacion-claves-publicas/design.md`, D1).
+(`openspec/changes/archive/2026-11-24-paso-11-certificacion-claves-publicas/design.md`, D1).
 
 ### Quién conoce cada dato
 

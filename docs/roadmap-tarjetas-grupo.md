@@ -65,6 +65,8 @@ Miembro U lee:
 
 ### Paso 11 · Certificación de claves públicas por el servidor (prerrequisito)
 
+> **Hecho** (24-nov-2026). Archivado en `openspec/changes/archive/2026-11-24-paso-11-certificacion-claves-publicas`; spec vigente `openspec/specs/certificacion-claves/`; revisión en `docs/revisiones/paso-11-revision-criptografica.md`.
+
 El administrador envolverá `K_G` con las claves públicas que le dé el
 servidor. Sin certificación, quien modifique la base de datos puede cambiar la
 clave pública de un miembro por la suya y leer todo lo que se le comparta.
