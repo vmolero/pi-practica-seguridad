@@ -1,6 +1,7 @@
 # Código explicado · Paso 12: grupos de usuarios
 
-> Cambio OpenSpec: `paso-12-grupos`. Diagramas en
+> Cambio OpenSpec archivado en `openspec/changes/archive/2026-11-24-paso-12-grupos`; spec vigente
+> `openspec/specs/grupos-usuarios/`. Diagramas en
 > [diagrama-secuencia-grupos.md](../diagrama-secuencia-grupos.md). Las
 > decisiones D1 a D8 están en el `design.md` del cambio; aquí se ve cómo
 > queda cada una en el código real.

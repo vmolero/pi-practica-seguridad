@@ -1,6 +1,6 @@
 # Diagrama de secuencia: grupos de usuarios (paso 12)
 
-> **Estado:** implantado en el paso 12 (`paso-12-grupos`). Sin criptografía:
+> **Estado:** implantado en el paso 12 (archivado en `openspec/changes/archive/2026-11-24-paso-12-grupos`; spec vigente `openspec/specs/grupos-usuarios/`). Sin criptografía:
 > prepara la estructura para la clave de grupo `K_G` del paso 13.
 >
 > El código está en:

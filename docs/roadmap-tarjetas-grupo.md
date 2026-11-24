@@ -86,7 +86,7 @@ clave pública de un miembro por la suya y leer todo lo que se le comparta.
 
 ### Paso 12 · Grupos: modelo y administración (sin criptografía)
 
-> **Hecho** (24-nov-2026). Cambio `openspec/changes/paso-12-grupos`; código explicado en `docs/codigo-explicado/paso-12-grupos.md`. La tabla se llama `USER_GROUP` y no `GROUP`, que es palabra reservada de SQL.
+> **Hecho** (24-nov-2026). Archivado en `openspec/changes/archive/2026-11-24-paso-12-grupos`; spec vigente `openspec/specs/grupos-usuarios/`; código explicado en `docs/codigo-explicado/paso-12-grupos.md`. La tabla se llama `USER_GROUP` y no `GROUP`, que es palabra reservada de SQL.
 
 - Tablas `USER_GROUP` (id, nombre, creador, versión de clave) y `GROUP_MEMBER`
   (grupo, usuario). El creador es siempre miembro y no puede quitarse.
