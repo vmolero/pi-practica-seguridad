@@ -1,5 +1,8 @@
 import { toAdminUser, toCertifiedPublicKey } from '../domain/user.js';
-import { DuplicateEmailError, SelfDeletionError, UserNotFoundError } from './errors.js';
+import { MemberOfGroupError } from '../infrastructure/database/group-repository.js';
+import {
+  DuplicateEmailError, SelfDeletionError, UserInGroupError, UserNotFoundError,
+} from './errors.js';
 
 /**
  * Servicio de administración de usuarios (panel del gestor).
@@ -62,11 +65,20 @@ export function createUserAdminService({ userRepository, loginKeyService, certif
     },
 
     /**
-     * Borra un usuario. Un administrador no puede borrarse a sí mismo.
+     * Borra un usuario. Un administrador no puede borrarse a sí mismo, y no
+     * se puede borrar a quien pertenece a algún grupo (paso 12): hay que
+     * borrar antes el grupo (o, desde el paso 16, sacarlo de él).
      */
     async remove(id, { actingUserId }) {
       if (id === actingUserId) throw new SelfDeletionError();
-      if (!(await userRepository.remove(id))) throw new UserNotFoundError();
+      let removed;
+      try {
+        removed = await userRepository.remove(id);
+      } catch (error) {
+        if (error instanceof MemberOfGroupError) throw new UserInGroupError();
+        throw error;
+      }
+      if (!removed) throw new UserNotFoundError();
     },
   };
 }

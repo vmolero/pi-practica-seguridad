@@ -195,3 +195,16 @@ describe('userAdminService', () => {
     assert.ok(await repository.findById(2));
   });
 });
+
+describe('servicio de administración: usuarios en grupos (paso 12)', () => {
+  it('traduce MemberOfGroupError del repositorio a UserInGroupError', async () => {
+    const { MemberOfGroupError } = await import('../src/infrastructure/database/group-repository.js');
+    const { UserInGroupError } = await import('../src/application/errors.js');
+    const repository = createInMemoryUserRepository();
+    repository.remove = async () => {
+      throw new MemberOfGroupError();
+    };
+    const service = createUserAdminService({ userRepository: repository, loginKeyService: createFakeLoginKeyService(), certifyPublicKey: fakeCertify });
+    await assert.rejects(service.remove(1, { actingUserId: 2 }), UserInGroupError);
+  });
+});

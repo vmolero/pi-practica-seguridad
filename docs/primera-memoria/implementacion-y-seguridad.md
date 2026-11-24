@@ -1438,6 +1438,118 @@ Ver también la tabla del
 - **No hay revocación.** Si se regenera `k_S`, hay que volver a certificar a
   todos (`scripts/certificar-usuarios.mjs --todos`).
 
+## Grupos de usuarios (paso 12)
+
+Segundo paso del [roadmap de tarjetas de grupo](../roadmap-tarjetas-grupo.md).
+Diagramas en [diagrama-secuencia-grupos.md](../diagrama-secuencia-grupos.md);
+código comentado en
+[codigo-explicado/paso-12-grupos.md](../codigo-explicado/paso-12-grupos.md).
+
+### Qué añade
+
+- Tablas `USER_GROUP` (`id`, `name`, `createdBy`, `keyVersion = 1`,
+  `createdAt`) y `GROUP_MEMBER` (`groupId`, `userId`, `createdAt`), con
+  `CASCADE` desde el grupo y `RESTRICT` sobre el usuario.
+- Rutas de administración `POST`, `GET` y `DELETE /api/private/admin/groups`
+  y la ruta de miembro `GET /api/private/groups`.
+- En el cliente, la sección «Grupos» del panel de administración y el panel
+  «Mis grupos» para todos.
+- `DELETE /api/private/admin/users/:id` responde `409` si el usuario
+  pertenece a algún grupo.
+
+### Modelo
+
+Un grupo lo crea un administrador, que es siempre miembro y no se repite
+aunque se incluya a sí mismo. Hace falta al menos otro miembro y, como mucho,
+50 en total. Todos los miembros tienen que existir y tener **clave pública
+certificada** (paso 11): es lo que el paso 13 necesitará para envolverles la
+clave de grupo `K_G`. La comprobación se hace dentro de la transacción del
+alta, así que un alta fallida no deja nada guardado.
+
+Añadir o quitar miembros de un grupo existente no está en este paso: exige
+rotar `K_G` y es el paso 16.
+
+### Autorización
+
+| Ruta | Quién | Qué ve o hace |
+|---|---|---|
+| `POST /admin/groups` | Administrador | Crea un grupo del que es creador y miembro. |
+| `GET /admin/groups` | Administrador | Solo los grupos que ha creado. |
+| `DELETE /admin/groups/:id` | Administrador creador | Borra su grupo; para cualquier otro, `404`. |
+| `GET /groups` | Cualquier usuario autenticado | Solo los grupos de los que es miembro. |
+
+Se aplican tres controles, en este orden:
+
+1. El token (`401`).
+2. El rol de administrador, que se comprueba también en la base de datos en
+   cada petición (`403`).
+3. La propiedad del grupo, dentro de la misma consulta:
+   `DELETE … WHERE id = ? AND createdBy = ?`.
+
+El usuario sale siempre del token, nunca de la petición. Un grupo ajeno y uno
+inexistente dan el mismo `404`, así que un administrador no puede averiguar
+qué grupos existen.
+
+### Qué ve cada uno
+
+- **El administrador creador:** `{ id, name, keyVersion, createdAt, members }`.
+- **Un miembro:** `{ id, name, createdBy: { id, name }, members }`.
+- **Cada miembro de la lista:** solo `{ id, name, email }`. Nunca el rol, las
+  claves públicas, los certificados, la sal ni el hash.
+
+Un miembro ve el nombre y el email de los demás porque comparten tarjetas y
+contrato. Es la única exposición nueva, y es intencionada.
+
+### Eliminación de usuarios
+
+Un usuario que pertenece a un grupo, como miembro o como creador, no se puede
+borrar (`409`). La comprobación va dentro de la transacción del borrado, y la
+clave foránea con `RESTRICT` la respalda en la base de datos.
+
+No se le saca del grupo automáticamente. A partir del paso 13 conocerá `K_G`,
+y sacarlo sin rotar la clave dejaría a un antiguo miembro con una clave
+válida.
+
+### Por qué este paso no usa criptografía
+
+- **La pertenencia** (quién está en cada grupo) tiene que estar en claro: el
+  servidor la usa para autorizar. Si estuviera cifrada, no podría aplicar las
+  reglas anteriores.
+- **El nombre del grupo** es una etiqueta organizativa, como el nombre de un
+  usuario. Cifrarlo con `K_G` obligaría al administrador a abrir cada `K_G`
+  solo para ver su lista de grupos. El manual advierte de no poner datos
+  sensibles en él.
+- **Los datos confidenciales** (`K_G`, las tarjetas y el contrato) se cifran
+  a partir del paso 13.
+
+### Pruebas
+
+- **Servidor:** 325 tests en verde.
+  - Validación: `group-request.test.js`, con campos desconocidos, tipos,
+    longitudes, repetidos y 50 ids.
+  - Repositorio y transacción: `group-repository.test.js`, `RESTRICT` y
+    `CASCADE` en `database.test.js`, servicio en `group-service.test.js`.
+  - HTTP: `groups.test.js`, con `401`, `403`, `404` cruzado, aislamiento entre
+    dos administradores y entre miembros y no miembros, y sin fugas de datos.
+  - El `409` al borrar a un miembro.
+- **Cliente:** `client/src/api/groups.test.js` (`401`, `403`, mensajes del
+  servidor y ruta codificada), 58 tests en verde.
+- **Prueba contra el servidor real** con la base de datos de desarrollo
+  migrada: respondió `201`, `400`, `403`, `401`, `200`, `404`, `409` y `204`.
+  La salida está en el código explicado.
+
+### Lo que este paso no protege
+
+- **El nombre del grupo y la pertenencia van en claro** en la base de datos.
+  Quien lea `app.sqlite` sabe quién está con quién.
+- **Un servidor comprometido** puede inventar grupos o pertenencias. A partir
+  del paso 13, sin la `K_G` envuelta para él, un miembro inventado no podrá
+  leer nada.
+- **Los miembros no se pueden cambiar** hasta el paso 16. Para cambiarlos hay
+  que borrar el grupo y crearlo de nuevo.
+- **El panel no indica qué usuarios tienen clave certificada.** Si se marca a
+  uno sin certificado, el alta falla con un mensaje que no dice cuál.
+
 ## Trabajo futuro
 
 - Sustituir la firma provisional del token por la firma asimétrica del
@@ -1454,6 +1566,9 @@ Ver también la tabla del
   tarjetas, o un MAC). La firma de `K_U` está hecha desde el paso 11.
 - Que el propio usuario verifique su certificado `σ_U` al iniciar sesión, y
   usar el mismo par `(K_S, k_S)` para la firma ES256 del JWT.
+- Grupos: clave de grupo `K_G` (paso 13), tarjetas de grupo (paso 14),
+  contrato (paso 15) y altas y bajas de miembros con rotación de `K_G`
+  (paso 16). Indicar en el panel qué usuarios tienen clave certificada.
 - Sustituir ECDSA por Ed25519 cuando todos los navegadores lo soporten, que
   no depende de un nonce aleatorio por firma.
 - Que la confianza en las claves no dependa solo del servidor: huella de

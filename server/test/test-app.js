@@ -1,8 +1,10 @@
 import { createApp } from '../src/app.js';
 import { createAuthService } from '../src/application/auth-service.js';
 import { createCardService } from '../src/application/card-service.js';
+import { createGroupService } from '../src/application/group-service.js';
 import { createUserAdminService } from '../src/application/user-admin-service.js';
 import { createCardRepository } from '../src/infrastructure/database/card-repository.js';
+import { createGroupRepository } from '../src/infrastructure/database/group-repository.js';
 import { createUserRepository } from '../src/infrastructure/database/user-repository.js';
 import { TOKEN_ISSUER } from '../src/infrastructure/security/issuer.js';
 import { createPublicKeyCertifier } from '../src/infrastructure/security/certificate-message.js';
@@ -38,8 +40,11 @@ export async function startTestServer() {
     certifyPublicKey: createPublicKeyCertifier(loadSigningService(TEST_SIGNING_KEY_FILE)),
   });
   const cardService = createCardService({ cardRepository: createCardRepository(database.knex) });
+  const groupService = createGroupService({ groupRepository: createGroupRepository(database.knex) });
 
-  const server = createApp({ authService, tokenService, userAdminService, userRepository, cardService }).listen(0);
+  const server = createApp({
+    authService, tokenService, userAdminService, userRepository, cardService, groupService,
+  }).listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
 
   return {

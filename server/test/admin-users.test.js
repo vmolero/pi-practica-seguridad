@@ -5,6 +5,7 @@ import {
   encryptedTestCard, getTestUserKeys, loginKeyFor, TEST_SIGNING_PUBLIC_KEY_PEM, weakPublicKey,
 } from './helpers.js';
 import { importarClaveServidor, verificarClavePublica } from '../../client/src/security/certificados.js';
+import { createClient, expectResponse } from './http-client.js';
 import { startTestServer } from './test-app.js';
 
 const USERS_PATH = '/api/private/admin/users';
@@ -16,46 +17,8 @@ const SELF_DELETION = { error: 'No puedes eliminar tu propia cuenta' };
 
 const KEYS = await getTestUserKeys();
 const NEW_USER_LOGIN_KEY = await loginKeyFor('inicial123');
-const NEW_USER = { name: 'Ana Pérez', email: ' Ana@Empresa.com ', loginKey: NEW_USER_LOGIN_KEY, ...KEYS };
 const EMPLOYEE_LOGIN_KEY = await loginKeyFor('demo1234');
-const ADMIN_LOGIN_KEY = await loginKeyFor('admin1234');
-
-// Cliente HTTP mínimo contra un servidor de pruebas.
-function createClient(server) {
-  async function login(email, loginKey) {
-    const response = await fetch(`${server.baseUrl}/api/public/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, loginKey }),
-    });
-    return { status: response.status, token: response.ok ? (await response.json()).token : null };
-  }
-
-  function request(method, path, { token, body } = {}) {
-    const headers = {};
-    if (token) headers.Authorization = `Bearer ${token}`;
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
-    return fetch(`${server.baseUrl}${path}`, {
-      method,
-      headers,
-      body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
-    });
-  }
-
-  return {
-    login,
-    request,
-    adminToken: async () => (await login('admin@empresa.com', ADMIN_LOGIN_KEY)).token,
-    employeeToken: async () => (await login('empleado@empresa.com', EMPLOYEE_LOGIN_KEY)).token,
-  };
-}
-
-async function expectResponse(responsePromise, status, body) {
-  const response = await responsePromise;
-  assert.equal(response.status, status);
-  if (body !== undefined) assert.deepEqual(await response.json(), body);
-  return response;
-}
+const NEW_USER = { name: 'Ana Pérez', email: ' Ana@Empresa.com ', loginKey: NEW_USER_LOGIN_KEY, ...KEYS };
 
 async function listUsers(client, token) {
   const response = await client.request('GET', USERS_PATH, { token });

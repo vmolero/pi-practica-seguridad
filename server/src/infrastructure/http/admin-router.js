@@ -1,5 +1,8 @@
 import express, { Router } from 'express';
-import { DuplicateEmailError, SelfDeletionError, UserNotFoundError } from '../../application/errors.js';
+import {
+  DuplicateEmailError, SelfDeletionError, UserInGroupError, UserNotFoundError,
+} from '../../application/errors.js';
+import { createAdminGroupsRouter } from './admin-groups-router.js';
 import {
   parseCreateUserRequest, parsePublicKeyIds, parseRenameUserRequest, parseUserId,
 } from './user-request.js';
@@ -12,10 +15,13 @@ export const INVALID_PUBLIC_KEY_IDS = 'Lista de usuarios no válida';
  * sección privada, así que la autenticación ya está hecha; aquí se exige
  * además el rol de administrador.
  */
-export function createAdminRouter({ userAdminService, requireAdmin }) {
+export function createAdminRouter({ userAdminService, groupService, requireAdmin }) {
   const router = Router();
 
   router.use(requireAdmin);
+  // Grupos (paso 12): antes de express.json para que tengan su propio
+  // tratamiento del JSON ilegible y sus propios mensajes de error.
+  router.use('/groups', createAdminGroupsRouter({ groupService }));
   router.use(express.json());
 
   router.get('/users', async (_request, response) => {
@@ -64,6 +70,7 @@ export function createAdminRouter({ userAdminService, requireAdmin }) {
     if (error instanceof UserNotFoundError) return response.status(404).json({ error: error.message });
     if (error instanceof DuplicateEmailError) return response.status(409).json({ error: error.message });
     if (error instanceof SelfDeletionError) return response.status(400).json({ error: error.message });
+    if (error instanceof UserInGroupError) return response.status(409).json({ error: error.message });
     return next(error);
   });
 

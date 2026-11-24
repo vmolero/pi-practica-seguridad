@@ -599,3 +599,32 @@ h3 {
   font-family: inherit;
   letter-spacing: normal;
 }
+
+/* Grupos (paso 12) */
+.group-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.group-meta,
+.group-members {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.member-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+}
+
+.member-picker legend {
+  padding: 0 4px;
+  font-size: 13px;
+}

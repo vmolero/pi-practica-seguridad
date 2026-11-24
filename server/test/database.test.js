@@ -4,9 +4,29 @@ import { createTestDatabase, TEST_SIGNING_PUBLIC_KEY_PEM } from './helpers.js';
 
 const KEY_COLUMNS = ['publicKey', 'encryptedPrivateKey', 'privateKeyIv'];
 
+const MIGRATION = {
+  keys: '20261103160000_add_keys_to_user.cjs',
+  loginKey: '20261103170000_replace_password_with_login_key.cjs',
+  encryptedCards: '20261110180000_encrypt_card_columns.cjs',
+  certificate: '20261124180000_add_public_key_certificate.cjs',
+  groups: '20261125090000_create_group_tables.cjs',
+};
+
 async function userColumns(knex) {
   const info = await knex('USER').columnInfo();
   return Object.keys(info);
+}
+
+async function appliedMigrations(knex) {
+  const [completed] = await knex.migrate.list();
+  return completed.map((migration) => migration.name ?? migration);
+}
+
+// Deshace `name` y todas las migraciones posteriores, sin depender de cuántas
+// haya: así añadir una migración nueva no obliga a tocar estos tests.
+async function rollbackThrough(knex, name) {
+  assert.ok((await appliedMigrations(knex)).includes(name), `${name} no está aplicada`);
+  while ((await appliedMigrations(knex)).includes(name)) await knex.migrate.down();
 }
 
 describe('conexión a SQLite', () => {
@@ -41,13 +61,9 @@ describe('migración de las claves del usuario', () => {
   it('conserva las filas anteriores con las columnas a NULL y el rollback las quita', async () => {
     const { knex } = database;
 
-    // Deshace la del certificado (paso 11), la de las tarjetas cifradas
-    // (paso 10), la de la clave de login (paso 8) y después esta: USER vuelve
-    // a no tener las columnas de clave y a tener password.
-    await knex.migrate.down();
-    await knex.migrate.down();
-    await knex.migrate.down();
-    await knex.migrate.down();
+    // Deshace esta y las posteriores: USER vuelve a no tener las columnas de
+    // clave y a tener password.
+    await rollbackThrough(knex, MIGRATION.keys);
     const before = await userColumns(knex);
     for (const column of KEY_COLUMNS) assert.equal(before.includes(column), false, column);
     assert.ok(before.includes('password'));
@@ -61,10 +77,8 @@ describe('migración de las claves del usuario', () => {
     assert.equal(user.password, 'x');
     for (const column of KEY_COLUMNS) assert.equal(user[column], null, column);
 
-    // Vuelve a aplicar las de los pasos 8, 10 y 11 para dejar el esquema completo.
-    await knex.migrate.up();
-    await knex.migrate.up();
-    await knex.migrate.up();
+    // Vuelve a aplicar las posteriores para dejar el esquema completo.
+    await knex.migrate.latest();
     for (const column of KEY_COLUMNS) assert.ok((await userColumns(knex)).includes(column), column);
   });
 });
@@ -88,11 +102,7 @@ describe('migración de la clave de login (sustituye a password)', () => {
   it('conserva las filas anteriores con NULL y el rollback restaura password', async () => {
     const { knex } = database;
 
-    // Deshace primero la del certificado (paso 11), la de las tarjetas
-    // cifradas (paso 10) y después esta.
-    await knex.migrate.down();
-    await knex.migrate.down();
-    await knex.migrate.down();
+    await rollbackThrough(knex, MIGRATION.loginKey);
     const before = await userColumns(knex);
     assert.ok(before.includes('password'));
     assert.equal(before.includes('loginKeySalt'), false);
@@ -107,8 +117,7 @@ describe('migración de la clave de login (sustituye a password)', () => {
     assert.equal('password' in user, false);
     assert.equal(user.loginKeySalt, null);
     assert.equal(user.loginKeyHash, null);
-    await knex.migrate.up();
-    await knex.migrate.up();
+    await knex.migrate.latest();
   });
 });
 
@@ -137,11 +146,12 @@ describe('migración a tarjetas cifradas (paso 10)', () => {
 
   it('vacía las tarjetas en claro del paso 5 y deja USER intacto; el rollback restaura las columnas', async () => {
     const { knex } = database;
-    // Deshace primero la del certificado (paso 11), que no toca las tarjetas.
-    await knex.migrate.down();
+    // Deshace primero las posteriores a la del certificado (paso 11), que no
+    // tocan las tarjetas, para comparar USER con las mismas columnas.
+    await rollbackThrough(knex, MIGRATION.certificate);
     const usersBefore = await knex('USER').orderBy('id');
 
-    await knex.migrate.down();
+    await rollbackThrough(knex, MIGRATION.encryptedCards);
     const before = await columnsOf(knex, 'CARD');
     assert.ok(before.includes('number'));
     assert.equal(before.includes('numberCiphertext'), false);
@@ -156,7 +166,7 @@ describe('migración a tarjetas cifradas (paso 10)', () => {
     assert.deepEqual(await knex('USER_CARD'), []);
     assert.ok((await columnsOf(knex, 'CARD')).includes('numberCiphertext'));
     assert.deepEqual(await knex('USER').orderBy('id'), usersBefore);
-    await knex.migrate.up();
+    await knex.migrate.latest();
   });
 
   it('la tarjeta de la semilla se descifra con la clave privada del empleado', async () => {
@@ -195,7 +205,7 @@ describe('migración del certificado de clave pública (paso 11)', () => {
     assert.ok(info.publicKeyCertificate);
     assert.equal(info.publicKeyCertificate.nullable, true);
 
-    await knex.migrate.down();
+    await rollbackThrough(knex, MIGRATION.certificate);
     assert.equal((await userColumns(knex)).includes('publicKeyCertificate'), false);
     const usersBefore = await knex('USER').orderBy('id');
 
@@ -203,6 +213,7 @@ describe('migración del certificado de clave pública (paso 11)', () => {
     const users = await knex('USER').orderBy('id');
     assert.equal(users.length, usersBefore.length);
     for (const user of users) assert.equal(user.publicKeyCertificate, null);
+    await knex.migrate.latest();
   });
 
   it('la semilla certifica a sus usuarios con la clave de firma del servidor', async () => {
@@ -217,5 +228,68 @@ describe('migración del certificado de clave pública (paso 11)', () => {
       const key = await verificarClavePublica(K_S, { ...user, certificate: user.publicKeyCertificate });
       assert.equal(key.algorithm.name, 'RSA-OAEP');
     }
+  });
+});
+
+describe('migración de los grupos (paso 12)', () => {
+  let database;
+  let admin;
+  let employee;
+
+  before(async () => {
+    database = await createTestDatabase();
+    admin = await database.knex('USER').where({ email: 'admin@empresa.com' }).first();
+    employee = await database.knex('USER').where({ email: 'empleado@empresa.com' }).first();
+  });
+
+  after(() => database.cleanup());
+
+  const createGroup = async (knex) => {
+    const [{ id }] = await knex('USER_GROUP').insert({ name: 'Viajes', createdBy: admin.id }).returning('id');
+    await knex('GROUP_MEMBER').insert([{ groupId: id, userId: admin.id }, { groupId: id, userId: employee.id }]);
+    return id;
+  };
+
+  it('crea USER_GROUP con keyVersion = 1 por defecto y GROUP_MEMBER', async () => {
+    const { knex } = database;
+    const id = await createGroup(knex);
+    const group = await knex('USER_GROUP').where({ id }).first();
+    assert.equal(group.keyVersion, 1);
+    assert.match(group.createdAt, /^\d{4}-\d{2}-\d{2}T/);
+    assert.equal((await knex('GROUP_MEMBER').where({ groupId: id })).length, 2);
+    await knex('USER_GROUP').where({ id }).del();
+  });
+
+  it('RESTRICT: no deja borrar a un miembro ni al creador', async () => {
+    const { knex } = database;
+    const id = await createGroup(knex);
+    await assert.rejects(knex('USER').where({ id: employee.id }).del(), /FOREIGN KEY/);
+    await assert.rejects(knex('USER').where({ id: admin.id }).del(), /FOREIGN KEY/);
+    await knex('USER_GROUP').where({ id }).del();
+  });
+
+  it('CASCADE: borrar el grupo borra sus miembros y no toca a los usuarios', async () => {
+    const { knex } = database;
+    const id = await createGroup(knex);
+    await knex('USER_GROUP').where({ id }).del();
+    assert.deepEqual(await knex('GROUP_MEMBER').where({ groupId: id }), []);
+    assert.equal((await knex('USER').whereIn('id', [admin.id, employee.id])).length, 2);
+  });
+
+  it('no admite el mismo miembro dos veces en un grupo', async () => {
+    const { knex } = database;
+    const id = await createGroup(knex);
+    await assert.rejects(knex('GROUP_MEMBER').insert({ groupId: id, userId: employee.id }), /UNIQUE|PRIMARY/);
+    await knex('USER_GROUP').where({ id }).del();
+  });
+
+  it('el rollback borra las dos tablas y latest las vuelve a crear', async () => {
+    const { knex } = database;
+    await rollbackThrough(knex, MIGRATION.groups);
+    assert.equal(await knex.schema.hasTable('USER_GROUP'), false);
+    assert.equal(await knex.schema.hasTable('GROUP_MEMBER'), false);
+    await knex.migrate.latest();
+    assert.ok(await knex.schema.hasTable('USER_GROUP'));
+    assert.ok(await knex.schema.hasTable('GROUP_MEMBER'));
   });
 });

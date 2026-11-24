@@ -2,13 +2,16 @@ import { Router } from 'express';
 import { toPublicUser } from '../../domain/user.js';
 import { createAdminRouter } from './admin-router.js';
 import { createCardsRouter } from './cards-router.js';
+import { createGroupsRouter } from './groups-router.js';
 import { createRequireAdmin } from './require-admin.js';
 
 /**
  * Sección privada de la API (/api/private): todo pasa por el middleware de
  * autenticación, incluidas las rutas que no existen.
  */
-export function createPrivateRouter({ authMiddleware, userAdminService, userRepository, cardService }) {
+export function createPrivateRouter({
+  authMiddleware, userAdminService, userRepository, cardService, groupService,
+}) {
   const router = Router();
 
   router.use(authMiddleware);
@@ -18,9 +21,11 @@ export function createPrivateRouter({ authMiddleware, userAdminService, userRepo
   });
 
   router.use('/cards', createCardsRouter({ cardService }));
+  router.use('/groups', createGroupsRouter({ groupService }));
 
   router.use('/admin', createAdminRouter({
     userAdminService,
+    groupService,
     requireAdmin: createRequireAdmin({ userRepository }),
   }));
 

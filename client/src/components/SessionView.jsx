@@ -3,6 +3,8 @@ import { getCurrentUser } from '../api/auth.js';
 import { SessionExpiredError } from '../api/http.js';
 import { getUserKeys } from '../api/session.js';
 import CardDashboard from './CardDashboard.jsx';
+import GroupAdminPanel from './GroupAdminPanel.jsx';
+import MyGroups from './MyGroups.jsx';
 import UserAdminPanel from './UserAdminPanel.jsx';
 
 const LOAD_ERROR = 'No se han podido cargar tus datos. Inténtalo de nuevo más tarde.';
@@ -91,8 +93,13 @@ export default function SessionView({ user, onLogout, onSessionExpired }) {
 
       <CardDashboard onSessionExpired={onSessionExpired} />
 
+      <MyGroups onSessionExpired={onSessionExpired} />
+
       {currentUser.isAdmin && (
-        <UserAdminPanel currentEmail={currentUser.email} onSessionExpired={onSessionExpired} />
+        <>
+          <UserAdminPanel currentEmail={currentUser.email} onSessionExpired={onSessionExpired} />
+          <GroupAdminPanel currentEmail={currentUser.email} onSessionExpired={onSessionExpired} />
+        </>
       )}
     </>
   );

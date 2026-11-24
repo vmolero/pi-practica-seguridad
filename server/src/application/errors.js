@@ -64,3 +64,36 @@ export class CardForbiddenError extends Error {
     this.name = 'CardForbiddenError';
   }
 }
+
+// El grupo no existe, su id no es válido o lo creó otro administrador (paso
+// 12): no se distingue, para no revelar qué grupos existen.
+export class GroupNotFoundError extends Error {
+  constructor() {
+    super('Grupo no encontrado');
+    this.name = 'GroupNotFoundError';
+  }
+}
+
+// Alta de grupo sin ningún miembro aparte del creador (paso 12).
+export class InvalidGroupError extends Error {
+  constructor() {
+    super('Datos de grupo no válidos');
+    this.name = 'InvalidGroupError';
+  }
+}
+
+// Algún miembro no existe o no tiene clave pública certificada (paso 12).
+export class InvalidGroupMembersError extends Error {
+  constructor() {
+    super('Algún miembro no existe o no tiene clave certificada');
+    this.name = 'InvalidGroupMembersError';
+  }
+}
+
+// Se intenta borrar un usuario que pertenece a algún grupo (paso 12).
+export class UserInGroupError extends Error {
+  constructor() {
+    super('El usuario pertenece a algún grupo');
+    this.name = 'UserInGroupError';
+  }
+}

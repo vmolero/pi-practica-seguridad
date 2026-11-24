@@ -1,4 +1,5 @@
 import { deleteCardsOwnedBy } from './card-repository.js';
+import { MemberOfGroupError, isGroupMember } from './group-repository.js';
 
 const ADMIN_COLUMNS = ['id', 'name', 'email', 'isAdmin'];
 
@@ -84,10 +85,13 @@ export function createUserRepository(knex) {
     /**
      * Borra el usuario y, en la misma transacción, las tarjetas de las que es
      * propietario (la cascada elimina sus filas de USER_CARD). Devuelve true
-     * si existía.
+     * si existía. Si pertenece a algún grupo (paso 12) lanza
+     * MemberOfGroupError sin borrar nada; la comprobación va dentro de la
+     * transacción para que no la adelante un alta de grupo simultánea.
      */
     async remove(id) {
       return knex.transaction(async (trx) => {
+        if (await isGroupMember(trx, id)) throw new MemberOfGroupError();
         await deleteCardsOwnedBy(trx, id);
         return (await trx('USER').where({ id }).del()) > 0;
       });

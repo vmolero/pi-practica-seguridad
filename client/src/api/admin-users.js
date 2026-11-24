@@ -7,8 +7,8 @@ export const ADMIN_CONNECTION_ERROR = 'No se ha podido completar la operación. 
 
 // El servidor ha respondido 403: el usuario ya no es administrador.
 export class ForbiddenError extends Error {
-  constructor() {
-    super(FORBIDDEN_MESSAGE);
+  constructor(message = FORBIDDEN_MESSAGE) {
+    super(message);
     this.name = 'ForbiddenError';
   }
 }

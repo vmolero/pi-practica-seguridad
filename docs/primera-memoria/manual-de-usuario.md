@@ -240,6 +240,10 @@ La eliminación es definitiva: el usuario desaparece de la tabla y ya no puede
 iniciar sesión. No puedes eliminar tu propia cuenta (tu fila no tiene el botón
 *Eliminar*).
 
+Tampoco puedes eliminar a un usuario que pertenece a algún grupo: aparece el
+mensaje *El usuario pertenece a algún grupo*. Borra antes el grupo (ver
+[Grupos](#grupos)).
+
 ### Mensajes de error
 
 Los mensajes aparecen en rojo encima de la tabla:
@@ -250,10 +254,41 @@ Los mensajes aparecen en rojo encima de la tabla:
 | *Datos de usuario no válidos* | Algún campo no cumple las reglas: nombre de 1 a 100 caracteres, email válido o contraseña de 8 a 128 caracteres. |
 | *Usuario no encontrado* | Otro gestor ha eliminado ese usuario mientras tanto. |
 | *No tienes permiso para gestionar usuarios.* | Tu cuenta ya no es de administrador (por ejemplo, otro gestor la ha eliminado). El panel oculta los botones. |
+| *El usuario pertenece a algún grupo* | Ese usuario es miembro o creador de algún grupo. Borra antes el grupo. |
 | *No se ha podido completar la operación. Inténtalo de nuevo.* | El servidor no responde o ha fallado. |
 
 Si tu sesión caduca mientras usas el panel, vuelves a la pantalla de login con
 el aviso de sesión caducada.
+
+### Grupos
+
+Debajo del panel de usuarios está la sección **Grupos**, con los grupos que
+has creado tú. Los grupos de otros administradores no aparecen.
+
+Para **crear un grupo**:
+
+1. Escribe el **nombre del grupo** (de 1 a 100 caracteres).
+2. Marca a los miembros en la lista de usuarios. Tú no apareces en ella
+   porque te añade siempre como miembro. Hace falta marcar al menos a uno.
+3. Pulsa **Crear grupo**. El grupo aparece en la lista con todos sus miembros.
+
+> **Aviso:** el nombre del grupo se guarda **sin cifrar**. No pongas en él
+> datos sensibles (números de tarjeta, importes, nombres de clientes…).
+
+Para **borrar un grupo**, pulsa **Eliminar** en su fila y después
+**Confirmar**. El grupo desaparece para ti y para todos sus miembros.
+
+Por ahora no se pueden añadir ni quitar miembros de un grupo ya creado: borra
+el grupo y créalo de nuevo. Llegará en un paso posterior, porque exige cambiar
+la clave del grupo.
+
+| Mensaje | Causa |
+| --- | --- |
+| *Elige al menos un miembro además de ti.* | No has marcado a nadie. |
+| *Datos de grupo no válidos* | El nombre está vacío o pasa de 100 caracteres, o hay más de 49 miembros marcados. |
+| *Algún miembro no existe o no tiene clave certificada* | Algún usuario marcado se ha borrado mientras tanto o no tiene clave pública certificada (usuarios creados antes del paso 11 sin certificar). Ningún grupo se ha creado. |
+| *Grupo no encontrado* | El grupo ya no existe (por ejemplo, lo has borrado en otra pestaña). |
+| *No tienes permiso para gestionar grupos.* | Tu cuenta ya no es de administrador. |
 
 ### Pendiente
 
@@ -343,6 +378,14 @@ el aviso de sesión caducada.
 
 > **Aviso:** se guarda el CVV (cifrado) porque lo pide la práctica; en un
 > sistema real no se guardaría nunca.
+
+### Mis grupos
+
+Todos los usuarios, administradores incluidos, ven el panel **Mis grupos**
+con los grupos a los que pertenecen. De cada uno se ve el nombre, quién lo
+administra y sus miembros. Si no perteneces a ninguno, el panel muestra *No
+perteneces a ningún grupo*. Los grupos los crea un administrador; tú no
+puedes crearlos ni salir de ellos.
 
 ### Pendiente
 

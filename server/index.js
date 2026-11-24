@@ -1,10 +1,12 @@
 import { createApp } from './src/app.js';
 import { createAuthService } from './src/application/auth-service.js';
 import { createCardService } from './src/application/card-service.js';
+import { createGroupService } from './src/application/group-service.js';
 import { createUserAdminService } from './src/application/user-admin-service.js';
 import { loadConfig } from './src/config.js';
 import { createDatabase } from './src/infrastructure/database/knex.js';
 import { createCardRepository } from './src/infrastructure/database/card-repository.js';
+import { createGroupRepository } from './src/infrastructure/database/group-repository.js';
 import { createUserRepository } from './src/infrastructure/database/user-repository.js';
 import { createHttpsServer } from './src/infrastructure/http/https-server.js';
 import { TOKEN_ISSUER } from './src/infrastructure/security/issuer.js';
@@ -39,8 +41,11 @@ const userAdminService = createUserAdminService({
   certifyPublicKey: createPublicKeyCertifier(signingService),
 });
 const cardService = createCardService({ cardRepository: createCardRepository(knex) });
+const groupService = createGroupService({ groupRepository: createGroupRepository(knex) });
 
-const app = createApp({ authService, tokenService, userAdminService, userRepository, cardService });
+const app = createApp({
+  authService, tokenService, userAdminService, userRepository, cardService, groupService,
+});
 
 // Solo HTTPS: sin un certificado válido el servidor no arranca.
 let server;

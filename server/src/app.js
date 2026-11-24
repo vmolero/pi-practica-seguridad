@@ -6,7 +6,9 @@ import { createPublicRouter } from './infrastructure/http/public-router.js';
 /**
  * Crea la aplicación Express con sus dependencias ya construidas.
  */
-export function createApp({ authService, tokenService, userAdminService, userRepository, cardService }) {
+export function createApp({
+  authService, tokenService, userAdminService, userRepository, cardService, groupService,
+}) {
   const app = express();
 
   app.disable('x-powered-by');
@@ -21,6 +23,7 @@ export function createApp({ authService, tokenService, userAdminService, userRep
     userAdminService,
     userRepository,
     cardService,
+    groupService,
   }));
 
   // Cualquier error que ningún router haya tratado.

@@ -429,6 +429,7 @@ Ver_KS(M_U, σ_U) = NO válida → La clave pública de este usuario no está ce
 | Par de firma del servidor `(K_S, k_S)` | Hecho para certificados (paso 11). Falta usarlo también para firmar el JWT (ES256). | Equipo |
 | Cifrado de tarjetas con `K_U` / `k_U` | Hecho (paso 10): `K_t` AES-256 por tarjeta, GCM con datos asociados por valor, `w_U` con RSA-OAEP. | — |
 | Firma del token de sesión | Provisional HS256; falta la firma asimétrica del servidor. | Equipo |
+| Grupos de usuarios | Hechos sin criptografía (paso 12): nombre y pertenencia en claro, porque el servidor los usa para autorizar. Solo pueden ser miembros usuarios con `K_U` certificada. La clave de grupo `K_G` llega en el paso 13. | Paso 13 |
 | Datos de las tarjetas | Cifrados en el navegador; el servidor solo guarda cifrados y claves envueltas. Compartir y rotar `K_t` quedan para la fase 2. | Fase 2 |
 
 Las pruebas de contrato (`client/src/security/claves-usuario.test.js`,
