@@ -7,6 +7,9 @@
 // La tarjeta de prueba (paso 10) se cifra con el módulo de tarjetas del
 // cliente y su clave se envuelve con la clave pública del empleado: el
 // navegador la descifra tras el login con `demo1234`.
+// Las claves públicas se certifican (paso 11) con la clave de firma del
+// servidor de SERVER_SIGNING_KEY_FILE o server/keys/firma-privada.pem: sin
+// ella la semilla falla y dice cómo generarla.
 
 const { randomUUID } = require('node:crypto');
 
@@ -16,7 +19,11 @@ exports.seed = async function(knex) {
 	const { cifrarTarjeta } = await import('../../client/src/security/tarjetas-cifradas.js');
 	const { createLoginKeyService } = await import('../src/infrastructure/security/login-key-service.js');
 	const { loadConfig } = await import('../src/config.js');
-	const loginKeyService = createLoginKeyService({ pepper: loadConfig(process.env).loginPepper });
+	const { loadSigningService } = await import('../src/infrastructure/security/signing-service.js');
+	const { createPublicKeyCertifier } = await import('../src/infrastructure/security/certificate-message.js');
+	const config = loadConfig(process.env);
+	const loginKeyService = createLoginKeyService({ pepper: config.loginPepper });
+	const certifyPublicKey = createPublicKeyCertifier(loadSigningService(config.signingKeyFile));
 
 	// Sal, hash de K_L y par de claves de un usuario de prueba.
 	async function credentials(password) {
@@ -40,6 +47,11 @@ exports.seed = async function(knex) {
 	await knex('USER').insert([
 		{ name: 'Administrador de prueba', email: 'admin@empresa.com', isAdmin: true, ...(await credentials('admin1234')) },
 	]);
+
+	// σ_U = Sig_kS(M_U) de cada usuario, con el id ya asignado.
+	for (const user of await knex('USER').select('id', 'email', 'publicKey')) {
+		await knex('USER').where({ id: user.id }).update({ publicKeyCertificate: certifyPublicKey(user) });
+	}
 
 	// Número de prueba de Visa: supera Luhn y no corresponde a ninguna tarjeta real.
 	const K_U = await importarClavePublica(employeeCredentials.publicKey);

@@ -1,14 +1,18 @@
-import { toAdminUser } from '../domain/user.js';
+import { toAdminUser, toCertifiedPublicKey } from '../domain/user.js';
 import { DuplicateEmailError, SelfDeletionError, UserNotFoundError } from './errors.js';
 
 /**
  * Servicio de administración de usuarios (panel del gestor).
- * Recibe un repositorio con list, findByEmail, findById, create, rename y
- * remove, y el servicio de clave de login (newSalt, hash). Todo lo que
- * devuelve pasa por toAdminUser: nunca la sal, el hash ni el material de
- * claves.
+ * Recibe un repositorio con list, findByEmail, findById, create, rename,
+ * remove y findPublicKeys, el servicio de clave de login (newSalt, hash) y
+ * el certificador de claves públicas (paso 11), una función
+ * ({ id, email, publicKey }) → σ_U en base64. Lo que devuelve pasa por
+ * toAdminUser o toCertifiedPublicKey: nunca la sal, el hash ni la clave
+ * privada cifrada.
  */
-export function createUserAdminService({ userRepository, loginKeyService }) {
+export function createUserAdminService({ userRepository, loginKeyService, certifyPublicKey }) {
+  if (typeof certifyPublicKey !== 'function') throw new TypeError('Falta el certificador de claves públicas');
+
   return {
     async list() {
       return (await userRepository.list()).map(toAdminUser);
@@ -18,7 +22,8 @@ export function createUserAdminService({ userRepository, loginKeyService }) {
      * Da de alta un usuario a partir de su clave de login K_L (Uint8Array de
      * 16 bytes) y su par de claves (publicKey en claro, encryptedPrivateKey y
      * privateKeyIv tal como los cifró el navegador). Guarda una sal nueva y
-     * h_L = KDF(K_L ‖ pimienta, sal); K_L se descarta.
+     * h_L = KDF(K_L ‖ pimienta, sal); K_L se descarta. En la misma
+     * transacción guarda σ_U = Sig_kS(M_U), el certificado de su clave pública.
      * Lanza DuplicateEmailError si el email ya existe.
      * Espera el email ya normalizado (sin espacios y en minúsculas).
      */
@@ -31,12 +36,21 @@ export function createUserAdminService({ userRepository, loginKeyService }) {
       try {
         return toAdminUser(await userRepository.create({
           name, email, isAdmin, loginKeySalt, loginKeyHash, publicKey, encryptedPrivateKey, privateKeyIv,
-        }));
+        }, { certify: certifyPublicKey }));
       } catch (error) {
         // Dos altas simultáneas con el mismo email: lo detecta el índice único.
         if (String(error.code).startsWith('SQLITE_CONSTRAINT')) throw new DuplicateEmailError();
         throw error;
       }
+    },
+
+    /**
+     * Claves públicas certificadas de los usuarios `ids` (paso 11):
+     * [{ id, email, publicKey, certificate }]. Los ids sin clave o sin
+     * certificado no aparecen. La verificación la hace el cliente.
+     */
+    async publicKeys(ids) {
+      return (await userRepository.findPublicKeys(ids)).map(toCertifiedPublicKey);
     },
 
     /**

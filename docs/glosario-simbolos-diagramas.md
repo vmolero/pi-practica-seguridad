@@ -101,3 +101,17 @@ salen de las anotaciones de clase.
   `m_prueba`) para no confundirlos.
 - **`c`.** En clase `c` es siempre un criptograma. En los diagramas se
   mantiene: todo lo que empieza por `c_` está cifrado.
+
+## Firma digital y certificación de claves (paso 11)
+
+| Símbolo en los diagramas | Término de clase | Notación de clase | Tema | Diagramas |
+|---|---|---|---|---|
+| `(K_S, k_S)` | Par de claves del servidor para firmar: la privada firma, la pública verifica | `KA`, `kA` | T6 | Certificación |
+| `Sig_kS(M)` | Firma digital: se firma el resumen del mensaje con la clave privada | `S = Dk(h(M))` | T5, T6 | Certificación |
+| `Ver_KS(M, σ)` | Verificación de la firma con la clave pública del firmante | `Ek(S) = h(M)` | T6 | Certificación |
+| ECDSA P-256 | Firma de curva elíptica, logaritmo discreto en una curva de 256 bits | — | T4, T6 | Certificación |
+| `G`, `n` | Punto generador de la curva y su orden (primo) | — | T4 | Certificación |
+| `M_U` | Mensaje firmado: etiqueta, id, email y `K_U` | `M` | T6 | Certificación |
+| `σ_U` | Certificado de la clave pública de U: firma del servidor que la ata a U | Certificado digital | T7 | Certificación |
+| SHA-256 en la firma | Función resumen | `h(M)` | T5 | Certificación |
+

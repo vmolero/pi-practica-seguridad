@@ -33,6 +33,20 @@ Si el cliente o el servidor no arrancan y piden ejecutar `npm run cert`,
 faltan los certificados. Si el navegador avisa de que el certificado ha
 caducado, regenéralos con `npm run cert -- --force` y vuelve a aceptarlos.
 
+## Clave de firma del servidor
+
+Antes del primer arranque genera también el par de firma del servidor:
+
+```bash
+npm run claves:servidor
+```
+
+El servidor lo usa para certificar la clave pública de cada usuario, y el
+cliente incluye la parte pública al compilarse. Si falta, el servidor no
+arranca y muestra este mismo comando. Si lo regeneras con `--force`, vuelve a
+certificar a los usuarios con `node scripts/certificar-usuarios.mjs --todos`
+y reinicia el cliente.
+
 # Pantalla de Login
 
 Es la primera pantalla que ve cualquier usuario (gestor o empleado) al abrir la

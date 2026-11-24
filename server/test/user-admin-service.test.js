@@ -10,6 +10,9 @@ const KEYS = {
 };
 const LOGIN_KEY = Uint8Array.from({ length: 16 }, (_, i) => i);
 
+// Certificador falso: deja ver con qué id, email y clave se ha llamado.
+const fakeCertify = ({ id, email, publicKey }) => `cert(${id}|${email}|${publicKey})`;
+
 // Servicio de clave de login falso: sales correlativas y hash legible.
 function createFakeLoginKeyService() {
   let salts = 0;
@@ -43,10 +46,16 @@ function createInMemoryUserRepository() {
     async findById(id) {
       return users.find((user) => user.id === id);
     },
-    async create(data) {
+    // Como el repositorio real: certify recibe el id asignado y, si falla,
+    // no queda ningún usuario guardado (transacción).
+    async create(data, { certify } = {}) {
       const user = { id: users.length + 1, ...data };
+      if (certify) user.publicKeyCertificate = await certify({ id: user.id, email: user.email, publicKey: user.publicKey });
       users.push(user);
       return user;
+    },
+    async findPublicKeys(ids) {
+      return users.filter((user) => ids.includes(user.id) && user.publicKey && user.publicKeyCertificate);
     },
     async rename(id, name) {
       const user = users.find((candidate) => candidate.id === id);
@@ -73,7 +82,45 @@ describe('userAdminService', () => {
 
   beforeEach(() => {
     repository = createInMemoryUserRepository();
-    service = createUserAdminService({ userRepository: repository, loginKeyService: createFakeLoginKeyService() });
+    service = createUserAdminService({
+      userRepository: repository,
+      loginKeyService: createFakeLoginKeyService(),
+      certifyPublicKey: fakeCertify,
+    });
+  });
+
+  it('exige el certificador de claves públicas', () => {
+    assert.throws(
+      () => createUserAdminService({ userRepository: repository, loginKeyService: createFakeLoginKeyService() }),
+      /certificador/,
+    );
+  });
+
+  it('certifica la clave pública en el alta con el id asignado (paso 11)', async () => {
+    await service.create({ name: 'Ana', email: 'ana@empresa.com', loginKey: LOGIN_KEY, isAdmin: false, ...KEYS });
+    const stored = repository.users.find((user) => user.email === 'ana@empresa.com');
+    assert.equal(stored.publicKeyCertificate, `cert(3|ana@empresa.com|${KEYS.publicKey})`);
+  });
+
+  it('si la firma falla no guarda el usuario', async () => {
+    service = createUserAdminService({
+      userRepository: repository,
+      loginKeyService: createFakeLoginKeyService(),
+      certifyPublicKey: () => { throw new Error('fallo de firma'); },
+    });
+    await assert.rejects(
+      service.create({ name: 'Ana', email: 'ana@empresa.com', loginKey: LOGIN_KEY, isAdmin: false, ...KEYS }),
+      /fallo de firma/,
+    );
+    assert.equal(repository.users.length, 2);
+  });
+
+  it('devuelve solo id, email, publicKey y certificate de las claves certificadas', async () => {
+    await service.create({ name: 'Ana', email: 'ana@empresa.com', loginKey: LOGIN_KEY, isAdmin: false, ...KEYS });
+    const keys = await service.publicKeys([1, 3, 99]);
+    assert.deepEqual(keys, [{
+      id: 3, email: 'ana@empresa.com', publicKey: KEYS.publicKey, certificate: `cert(3|ana@empresa.com|${KEYS.publicKey})`,
+    }]);
   });
 
   it('lista los usuarios sin contraseña', async () => {

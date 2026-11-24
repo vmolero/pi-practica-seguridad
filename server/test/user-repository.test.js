@@ -104,3 +104,41 @@ describe('userRepository: administración de usuarios', () => {
     assert.equal(await userRepository.remove(id), false);
   });
 });
+
+describe('userRepository: certificado de la clave pública (paso 11)', () => {
+  let database;
+  let userRepository;
+
+  before(async () => {
+    database = await createTestDatabase();
+    userRepository = createUserRepository(database.knex);
+  });
+
+  after(() => database.cleanup());
+
+  it('el alta llama a certify con el id asignado y guarda el certificado', async () => {
+    const calls = [];
+    const created = await userRepository.create(NEW_USER, {
+      certify: (user) => { calls.push(user); return 'Y2VydGlmaWNhZG8='; },
+    });
+    assert.deepEqual(calls, [{ id: created.id, email: 'ana@empresa.com', publicKey: KEYS.publicKey }]);
+    const row = await database.knex('USER').where({ id: created.id }).first();
+    assert.equal(row.publicKeyCertificate, 'Y2VydGlmaWNhZG8=');
+  });
+
+  it('si certify falla no queda ningún usuario (transacción)', async () => {
+    await assert.rejects(
+      userRepository.create({ ...NEW_USER, email: 'bea@empresa.com' }, { certify: () => { throw new Error('fallo de firma'); } }),
+      /fallo de firma/,
+    );
+    assert.equal(await userRepository.findByEmail('bea@empresa.com'), undefined);
+  });
+
+  it('findPublicKeys devuelve solo los usuarios con clave y certificado y solo cuatro campos', async () => {
+    const ana = await userRepository.findByEmail('ana@empresa.com');
+    const sinCertificado = await userRepository.create({ ...NEW_USER, email: 'sin@empresa.com' });
+    const rows = await userRepository.findPublicKeys([ana.id, sinCertificado.id, 9999]);
+    assert.deepEqual(rows.map((row) => row.id), [ana.id]);
+    assert.deepEqual(Object.keys(rows[0]).sort(), ['email', 'id', 'publicKey', 'publicKeyCertificate']);
+  });
+});

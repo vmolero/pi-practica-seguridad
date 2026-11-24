@@ -1173,7 +1173,9 @@ descifrar mientras exista la referencia.
   apertura falle o que la comprobación del par devuelva `false`. Pero si
   cambia también `K_U`, el usuario queda con un par que el servidor conoce.
   La defensa es firmar `K_U` (firma de claves públicas, prevista en el
-  enunciado) y, para `c_kU`, AES-GCM o un MAC.
+  enunciado) y, para `c_kU`, AES-GCM o un MAC. *(La firma de `K_U` está
+  resuelta en el paso 11 para quien usa la clave de otro usuario. La
+  integridad de `c_kU` sigue pendiente.)*
 - **`k_U` está expuesta mientras dura la sesión.** Una extensión maliciosa o
   un XSS pueden descifrar con ella, aunque no exportarla. No hay CSP todavía.
 - **`k_U` todavía no se usa.** Las tarjetas siguen en claro: cifrarlas con una
@@ -1321,6 +1323,116 @@ la misma tarjeta son distintos y que cualquier manipulación falla.
   ejemplo, si se regenera su par de claves): no hay copia de `K_t` fuera de
   `w_U`.
 
+## Certificación de claves públicas (paso 11)
+
+Primer paso del [roadmap de tarjetas de grupo](../roadmap-tarjetas-grupo.md).
+Diagramas en
+[diagrama-secuencia-certificacion-claves.md](../diagrama-secuencia-certificacion-claves.md);
+código comentado en
+[codigo-explicado/paso-11-certificacion-claves.md](../codigo-explicado/paso-11-certificacion-claves.md).
+
+### Qué añade
+
+- Un **par de firma del servidor** `(K_S, k_S)`, ECDSA P-256. `k_S` está en
+  `server/keys/firma-privada.pem` (fuera de git, permisos `600`, sin valor
+  por defecto). `K_S` va incluida en el código del cliente al compilar.
+- El **certificado** `σ_U` de la clave pública de cada usuario, firmado en el
+  alta dentro de la misma transacción y guardado en `USER.publicKeyCertificate`.
+- La ruta `GET /api/private/admin/public-keys?ids=…`, solo para
+  administradores, que devuelve `{ id, email, publicKey, certificate }`.
+- La verificación en el navegador, `verificarClavePublica`, que solo devuelve
+  `K_U` si el certificado es válido.
+
+### Notación
+
+```
+(K_S, k_S)   par de firma ECDSA P-256 del servidor
+K_U          clave pública RSA-OAEP del usuario U (paso 7), SPKI en base64
+M_U        = UTF-8( JSON.stringify(["pi-tarjetas/clave-publica/v1", id_U, email_U, K_U]) )
+σ_U        = Sig_kS(M_U)                     ECDSA, SHA-256, r ‖ s (64 bytes)
+Ver_KS(M_U, σ_U) ∈ {válida, no válida}
+
+Sig_kS(M):  e = SHA-256(M);  k ← [1, n−1] aleatorio;  (x, y) = k·G
+            r = x mod n;  s = k⁻¹(e + r·k_S) mod n;  σ = r ‖ s
+Ver_KS(M, σ): e = SHA-256(M);  w = s⁻¹ mod n
+            (x, y) = (e·w)·G + (r·w)·K_S;  válida ⇔ x mod n = r
+```
+
+`G` es el punto generador de P-256 y `n` su orden, un primo de 256 bits.
+
+### Flujo
+
+1. **Alta.** El servidor inserta el usuario, obtiene `id_U`, calcula
+   `σ_U = Sig_kS(M_U)` y lo guarda, todo en la misma transacción. Si la firma
+   falla, no queda ningún usuario.
+2. **Consulta.** El administrador pide `GET /public-keys?ids=…` y recibe
+   `id`, `email`, `K_U` y `σ_U`.
+3. **Verificación.** El navegador reconstruye `M_U` con lo recibido y
+   comprueba `Ver_KS(M_U, σ_U)`. Solo si es válida importa `K_U`, como
+   RSA-OAEP y solo para cifrar. Si no, lanza `CertificadoError` y la clave no
+   se usa.
+
+### Justificación de los algoritmos
+
+- **Firma digital, no MAC.** La autenticidad de `K_U` tiene que poder
+  comprobarse en el navegador sin darle una clave que permita fabricar
+  certificados. Con HMAC la clave que verifica es la misma que firma.
+- **ECDSA P-256.** Da 128 bits de seguridad con firmas de 64 bytes. Para el
+  mismo nivel, RSA necesitaría un módulo de 3072 bits y firmas de 384 bytes.
+  Web Crypto lo soporta en todos los navegadores, a diferencia de Ed25519. Y
+  es la curva de ES256, la que usará la firma asimétrica del JWT.
+- **SHA-256.** Su resistencia a colisiones, 128 bits, iguala a la de la
+  curva. Un resumen mayor no aporta nada.
+- **Formato IEEE P1363 (`r ‖ s`).** Es el único que acepta Web Crypto. El
+  servidor lo fija con `dsaEncoding: 'ieee-p1363'`.
+- **Mensaje JSON con etiqueta.** El array JSON delimita cada campo, así que un
+  email con separadores no puede confundir un mensaje con otro. `id` y
+  `email` atan la clave a un usuario. La etiqueta separa los dominios de
+  firma, de modo que una firma de `k_S` para el JWT no vale como certificado.
+
+La comparación completa con Ed25519 y RSA-PSS está en el diseño del cambio
+(`openspec/changes/paso-11-certificacion-claves-publicas/design.md`, D1).
+
+### Quién conoce cada dato
+
+| Dato | Navegador | Servidor | Base de datos |
+|---|---|---|---|
+| `k_S` | No | Sí, en memoria y en `server/keys/` | No |
+| `K_S` | Sí, dentro del código | Sí | No |
+| `K_U`, `σ_U` | Los recibe | Sí | Sí, `USER.publicKey` y `USER.publicKeyCertificate` |
+
+### Pruebas
+
+Los tests cubren:
+
+- Una clave sustituida en la base de datos se detecta.
+- El certificado de otro usuario no vale, ni con email o id cambiados.
+- Un certificado con un byte alterado no verifica.
+- Una firma de `k_S` sin la etiqueta no vale.
+- Una firma de otra clave no vale.
+- El formato DER se rechaza.
+- La ruta responde `401`, `403` y `400`, y su respuesta no contiene sal, hash
+  ni `c_kU`.
+- El alta es atómica.
+- La migración y la semilla certifican.
+
+Además hay un test cruzado: una firma hecha en Node se verifica en Web Crypto,
+y los dos lados construyen el mismo `M_U`. Ver la tabla del
+[código explicado](../codigo-explicado/paso-11-certificacion-claves.md#9-tests-de-seguridad).
+
+### Lo que este paso no protege
+
+- **Un servidor comprometido.** Quien tenga `k_S`, o controle el código que se
+  sirve al navegador y por tanto `K_S`, puede certificar claves falsas.
+- **La confianza en el primer uso.** El servidor certifica la clave que
+  recibe en el alta. Si ya estaba comprometido entonces, el certificado no
+  ayuda.
+- **El propio usuario no verifica su certificado** en el login. No le hace
+  falta para sus tarjetas, porque usa su par abierto con `K_D`, pero sería una
+  comprobación más.
+- **No hay revocación.** Si se regenera `k_S`, hay que volver a certificar a
+  todos (`scripts/certificar-usuarios.mjs --todos`).
+
 ## Trabajo futuro
 
 - Sustituir la firma provisional del token por la firma asimétrica del
@@ -1333,9 +1445,14 @@ la misma tarjeta son distintos y que cualquier manipulación falla.
   misma `K_t` envuelta para el otro usuario; rotar `K_t` (volver a cifrar
   los valores con una clave nueva) al dejar de compartir; decidir qué pasa
   con las compartidas de un propietario eliminado.
-- Firmar `K_U` y proteger la integridad de `c_kU` (AES-GCM, como ya se hace
-  con las tarjetas, o un MAC): sin eso, un servidor que sustituya el par de
-  claves de un usuario podría leer las tarjetas que se cifren desde entonces.
+- Proteger la integridad de `c_kU` (AES-GCM, como ya se hace con las
+  tarjetas, o un MAC). La firma de `K_U` está hecha desde el paso 11.
+- Que el propio usuario verifique su certificado `σ_U` al iniciar sesión, y
+  usar el mismo par `(K_S, k_S)` para la firma ES256 del JWT.
+- Sustituir ECDSA por Ed25519 cuando todos los navegadores lo soporten, que
+  no depende de un nonce aleatorio por firma.
+- Que la confianza en las claves no dependa solo del servidor: huella de
+  `K_U` comprobada en persona, o certificados firmados por el administrador.
 - Revocar o renovar los tokens, para poder cerrar sesión en el servidor.
 - Autenticación mutua TLS entre el proxy de Vite y la API, con el
   certificado del cliente (descartada por ahora; se puede retomar).

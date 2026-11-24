@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { resolve } from 'node:path';
 import {
-  DEFAULT_TLS_CERT_FILE, DEFAULT_TLS_KEY_FILE, DEVELOPMENT_LOGIN_PEPPER, loadConfig,
+  DEFAULT_SIGNING_KEY_FILE, DEFAULT_TLS_CERT_FILE, DEFAULT_TLS_KEY_FILE, DEVELOPMENT_LOGIN_PEPPER, loadConfig,
 } from '../src/config.js';
 
 const SECRET = 'a'.repeat(32);
@@ -19,7 +19,18 @@ describe('loadConfig', () => {
       loginPepper: PEPPER,
       tlsCertFile: DEFAULT_TLS_CERT_FILE,
       tlsKeyFile: DEFAULT_TLS_KEY_FILE,
+      signingKeyFile: DEFAULT_SIGNING_KEY_FILE,
     });
+  });
+
+  it('usa por defecto la clave de firma de server/keys/', () => {
+    const config = loadConfig({ JWT_SECRET: SECRET }, silent);
+    assert.equal(config.signingKeyFile, resolve(import.meta.dirname, '..', 'keys', 'firma-privada.pem'));
+  });
+
+  it('usa SERVER_SIGNING_KEY_FILE si está definido', () => {
+    const config = loadConfig({ JWT_SECRET: SECRET, SERVER_SIGNING_KEY_FILE: 'otra/firma.pem' }, silent);
+    assert.equal(config.signingKeyFile, resolve('otra/firma.pem'));
   });
 
   it('genera un secreto aleatorio y avisa si falta JWT_SECRET', () => {

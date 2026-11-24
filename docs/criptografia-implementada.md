@@ -53,6 +53,12 @@ tarjeta: K_t ←aleatoria──▶ c_x = AES-GCM(K_t, VI_x, m_x, AAD = "id:campo
 | `client/src/components/UserAdminPanel.jsx` | Alta desde el panel: comprueba la contraseña, deriva `K_L`, genera las claves y envía todo sin la contraseña. | Formulario «Dar de alta un usuario». |
 | `server/seeds/01_usuarios_demo.cjs` | Crea los dos usuarios de prueba y la tarjeta cifrada del empleado con el mismo código que el navegador. | `npm run db:seed --workspace=server` |
 | `scripts/cifrar-tarjeta.mjs` | Cifra una tarjeta como el navegador (cuerpo listo para `curl`) o, con `--abrir`, descifra una con la contraseña del usuario. | A mano, para probar la API y reproducir el ejemplo. |
+| `server/src/infrastructure/security/signing-service.js` | Carga `k_S` (solo ECDSA P-256) y expone `sign(bytes)` → 64 bytes `r ‖ s` y `verify(bytes, σ)`. Nunca expone `k_S`. | Al arrancar el servidor y la semilla (paso 11). |
+| `server/src/infrastructure/security/certificate-message.js` | `certificateMessage(usuario)` → `M_U`. `createPublicKeyCertifier(firma)` → `σ_U` en base64. | En el alta de usuario, dentro de la transacción (paso 11). |
+| `client/src/security/certificados.js` | `mensajeCertificado` (el mismo `M_U`), `importarClaveServidor(K_S)` y `verificarClavePublica(K_S, datos)`, que solo devuelve `K_U` si `σ_U` es válida. | En el navegador, antes de usar la clave de otro usuario (a partir del paso 13). |
+| `client/src/security/clave-servidor.js` | `obtenerClaveServidor()`: importa `K_S`, que Vite mete en el código al compilar. | En el navegador (paso 13). |
+| `scripts/generar-claves-servidor.mjs` | `npm run claves:servidor`: genera `(K_S, k_S)` en `server/keys/`. | Una vez, antes del primer arranque. |
+| `scripts/certificar-usuarios.mjs` y `scripts/certificado-clave.mjs` | Certifican a los usuarios que no tienen certificado (o a todos con `--todos`) y muestran `K_S`, `M_U` y `σ_U` de un usuario con el resultado de verificarlo. | A mano, tras migrar o para reproducir el ejemplo. |
 
 Todo lo que hay dentro de `client/src/security/` y
 `server/src/infrastructure/security/` es **capa de seguridad**: el equipo
@@ -152,6 +158,27 @@ Al listar (`listCards` → `descifrarTarjeta`), para cada tarjeta que llega:
 Al editar, el navegador abre `K_t` con `k_U` (`abrirClaveTarjeta`), cifra
 solo los valores cambiados con vectores nuevos (`cifrarValores`) y los envía
 con `PATCH`; `w_U` no cambia.
+
+### Certificar y verificar una clave pública (paso 11)
+
+En el alta, dentro de la misma transacción que el `INSERT`:
+
+1. `M_U = UTF-8(JSON.stringify(["pi-tarjetas/clave-publica/v1", id_U, email_U, K_U]))`.
+2. `σ_U = Sig_kS(M_U)`: ECDSA P-256 con SHA-256, 64 bytes `r ‖ s`.
+3. `UPDATE USER SET publicKeyCertificate = base64(σ_U)`. Si la firma falla,
+   la transacción se deshace y no queda el usuario.
+
+Cuando un administrador necesita la clave de otro usuario:
+
+4. `GET /api/private/admin/public-keys?ids=…` → `{ id, email, publicKey, certificate }`.
+5. El navegador reconstruye `M_U`, exige que `σ_U` mida 64 bytes y comprueba
+   `Ver_KS(M_U, σ_U)` con la `K_S` de su propio código.
+6. Si es válida, importa `K_U` como RSA-OAEP solo para cifrar. Si no, lanza
+   `CertificadoError` y no usa la clave.
+
+Por qué ECDSA P-256 y no otra firma, y por qué el mensaje lleva etiqueta,
+`id` y email: ver
+[codigo-explicado/paso-11-certificacion-claves.md](codigo-explicado/paso-11-certificacion-claves.md#por-qué-estos-algoritmos).
 
 ## Ejemplo con valores reales
 
@@ -355,6 +382,40 @@ catch (e) { console.log("un bit cambiado:", e.name); }
 '
 ```
 
+### Certificado de la clave pública del empleado (paso 11)
+
+Con la base de datos de desarrollo (el empleado tiene `id = 41`):
+
+```bash
+node scripts/certificado-clave.mjs empleado@empresa.com
+```
+
+```
+K_S (clave pública de firma del servidor):
+-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAERI9EVlo2HCeU0VkjfCHqXau5Eme/
+bvNsLmS55SsBCqwYYUb0J7nfk21FUCHISz7SOBZSxBC7FLVwfzB/vb4BVw==
+-----END PUBLIC KEY-----
+
+M_U = ["pi-tarjetas/clave-publica/v1",41,"empl…xVswslCBhWjCx/FwIDAQAB"] (453 caracteres)
+      453 bytes; empieza por ["pi-tarjetas/clave-publica/v1",41,"empleado@empresa.com","M
+σ_U = xux5pPukBc5g2FYHHC2n/qtflWfNfMls4URp9PwSjaqAF6D+EclGzYXyxEhSvdNcPd1sT92oDPEaBu9C+e/Tdg==
+      64 bytes (r ‖ s, P1363)
+
+Ver_KS(M_U, σ_U) = válida → K_U se puede usar para envolver claves.
+```
+
+`K_S` y `σ_U` serán otros en cada instalación, porque `(K_S, k_S)` se genera
+en cada máquina y ECDSA usa un nonce aleatorio en cada firma. Con
+`--alterar`, el script cambia un carácter de `K_U` en memoria y la
+verificación falla:
+
+```
+K_U alterada en memoria (carácter 100).
+
+Ver_KS(M_U, σ_U) = NO válida → La clave pública de este usuario no está certificada por el servidor.
+```
+
 ## Qué es provisional y qué falta
 
 | Pieza | Estado | Quién |
@@ -363,7 +424,9 @@ catch (e) { console.log("un bit cambiado:", e.name); }
 | `KDF` = scrypt con `N=2^15, r=8, p=1` | Provisional. El equipo elige la definitiva y mide los parámetros. | Equipo |
 | Pimienta | Sin `LOGIN_PEPPER` se usa una pública de desarrollo, con aviso. En producción es obligatoria (16 caracteres o más). | Quien despliegue |
 | Uso de `K_D` en el login | Hecho (paso 9): el navegador abre `k_U` y la conserva como `CryptoKey` no exportable. | — |
-| Integridad de `c_kU` y firma de `K_U` | Pendiente: CBC no detecta cambios y un servidor malicioso podría sustituir el par (y leer las tarjetas cifradas desde entonces). | Más adelante |
+| Firma de `K_U` | Hecha (paso 11): el servidor certifica `K_U` con ECDSA P-256 y el navegador lo verifica antes de usar la clave de otro usuario. No protege de un servidor comprometido, que tiene `k_S`. | — |
+| Integridad de `c_kU` | Pendiente: CBC no detecta cambios. | Más adelante |
+| Par de firma del servidor `(K_S, k_S)` | Hecho para certificados (paso 11). Falta usarlo también para firmar el JWT (ES256). | Equipo |
 | Cifrado de tarjetas con `K_U` / `k_U` | Hecho (paso 10): `K_t` AES-256 por tarjeta, GCM con datos asociados por valor, `w_U` con RSA-OAEP. | — |
 | Firma del token de sesión | Provisional HS256; falta la firma asimétrica del servidor. | Equipo |
 | Datos de las tarjetas | Cifrados en el navegador; el servidor solo guarda cifrados y claves envueltas. Compartir y rotar `K_t` quedan para la fase 2. | Fase 2 |

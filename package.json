@@ -11,6 +11,7 @@
     "dev": "concurrently -k -n client,server -c cyan,green \"npm:dev --workspace=client\" \"npm:dev --workspace=server\"",
     "build": "npm run build --workspace=client",
     "cert": "node scripts/generar-certificados.mjs",
+    "claves:servidor": "node scripts/generar-claves-servidor.mjs",
     "start:server": "npm run start --workspace=server"
   },
   "devDependencies": {

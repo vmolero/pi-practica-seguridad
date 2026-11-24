@@ -1,6 +1,6 @@
 // Usuario tal como lo guarda el repositorio:
 // { id, name, email, isAdmin, loginKeySalt, loginKeyHash, publicKey,
-//   encryptedPrivateKey, privateKeyIv }
+//   encryptedPrivateKey, privateKeyIv, publicKeyCertificate }
 
 /**
  * Devuelve los datos del usuario que se pueden enviar al cliente.
@@ -36,5 +36,19 @@ export function toAdminUser(user) {
     name: user.name,
     email: user.email,
     isAdmin: Boolean(user.isAdmin),
+  };
+}
+
+/**
+ * Clave pública certificada de un usuario (paso 11), tal como la recibe el
+ * administrador: { id, email, publicKey, certificate }. Las claves públicas
+ * no son secretas; nunca incluye la sal, el hash ni la clave privada cifrada.
+ */
+export function toCertifiedPublicKey(user) {
+  return {
+    id: user.id,
+    email: user.email,
+    publicKey: user.publicKey,
+    certificate: user.publicKeyCertificate,
   };
 }

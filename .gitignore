@@ -5,3 +5,4 @@ server/data/*.sqlite*
 .DS_Store
 server/certs/
 client/certs/
+server/keys/

@@ -90,6 +90,7 @@ Está integrada en todos los navegadores modernos y no hay que instalar nada.
 | Cifrar la clave privada (paso 7) | AES-CBC con clave de 128 bits y VI aleatorio |
 | Cifrar los datos de las tarjetas (paso 10) | AES-GCM con clave de 256 bits, VI de 12 bytes y datos asociados (también hay AES-CBC) |
 | Par de claves del usuario (paso 7) y envoltura de la clave de cada tarjeta (paso 10) | RSA-OAEP (2048 bits, `e = 65537`, SHA-256) |
+| Verificar el certificado de una clave pública (paso 11) | ECDSA P-256 con SHA-256, firma `r ‖ s` de 64 bytes |
 | Firma (reto-respuesta) | ECDSA P-256 |
 | Valores aleatorios (VI, claves, sales) | `crypto.getRandomValues` |
 
@@ -103,7 +104,7 @@ Por debajo usa la versión de OpenSSL que incluye Node.js.
 | Resúmenes y HMAC (sal ficticia del paso 8, en uso) | `createHash` y `createHmac` (incluido `sha3-256`) |
 | Comparación en tiempo constante (paso 8, en uso) | `timingSafeEqual` |
 | Valores aleatorios (sal del paso 8, en uso) | `randomBytes` |
-| Firma del servidor | `sign` y `verify` |
+| Firma del servidor: certificados de claves públicas (paso 11, en uso) | `generateKeyPairSync('ec', prime256v1)`, `sign` y `verify` con `dsaEncoding: 'ieee-p1363'` |
 
 #### Otras piezas que ya se usan
 

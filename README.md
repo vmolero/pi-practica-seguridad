@@ -7,8 +7,8 @@ Es una única base de código JavaScript con un cliente Vite + React y una API E
 ## Estado actual
 
 - **Cliente:** vista de login y vista de sesión, con los textos en español. El login llama al servidor real y la vista de sesión consulta la sección privada de la API con el token de sesión. Todos los usuarios tienen un dashboard **Mis tarjetas** para dar de alta, ver (enmascaradas), modificar y eliminar sus tarjetas. Los administradores ven además un panel para dar de alta, renombrar y eliminar usuarios. Al dar de alta, el formulario pide la contraseña dos veces y el navegador genera el par de claves RSA del nuevo usuario antes de enviar el alta.
-- **Servidor:** Express con SQLite, organizado por capas en `server/src/`. Expone una sección pública (`POST /api/public/login`), una sección privada protegida por un middleware de autenticación con JWT (`GET /api/private/me`), las tarjetas del propio usuario (`/api/private/cards`), una sección de administración de usuarios solo para administradores (`/api/private/admin/users`) y un endpoint de salud. Las tarjetas se guardan en `CARD` y la relación N:N `USER_CARD`.
-- **Seguridad:** el canal está cifrado: cliente y servidor solo atienden por **HTTPS**, cada uno con su propio certificado autofirmado generado con OpenSSL (ver [HTTPS y certificados](#https-y-certificados)). **La contraseña nunca sale del navegador** (paso 8): el cliente la resume (`h = H(pw)`) y la parte en dos mitades de 128 bits, la **clave de login** `K_L`, que es lo único que viaja al servidor, y la **clave de datos** `K_D`, que nunca sale del navegador. El servidor guarda de `K_L` solo una sal por usuario y un hash lento con pimienta (`h_L = scrypt(K_L ‖ pimienta, sal)`, **provisional** hasta que el equipo elija la KDF definitiva) y lo compara en tiempo constante; la pimienta se lee de `LOGIN_PEPPER`. Desde el paso 7, al dar de alta un usuario el navegador genera además el **par de claves RSA-OAEP de 2048 bits** del usuario y guarda en `USER` la clave pública y la clave privada cifrada con AES-128-CBC bajo `K_D` (`client/src/security/claves-usuario.js`), que el servidor no puede abrir. Desde el paso 9, el login devuelve ese material al propio usuario y **el navegador abre su clave privada** con `K_D`, comprueba que corresponde a la pública, se queda con el par en memoria (`CryptoKey` no exportables) y borra `K_D`; si no puede abrirla, no entra en la sesión. **PROVISIONAL:** el resumen de la contraseña es SHA-256 hasta que el equipo entregue SHA3-256. Desde el paso 10 **las tarjetas se cifran en el navegador y el servidor nunca puede leerlas**: por tarjeta se genera una clave aleatoria `K_t` (AES-256), cada valor (número, caducidad, CVV) se cifra con ella en modo GCM con datos asociados que lo ligan a su tarjeta y a su campo, y `K_t` viaja y se guarda envuelta con la clave pública del usuario (`w_U = E_K_U(K_t)`, RSA-OAEP); solo `k_U`, abierta en el login, puede recuperarla (`client/src/security/tarjetas-cifradas.js`). Lo que sigue sin proteger, a propósito: el token se firma con un secreto HMAC **provisional** hasta que el equipo entregue la firma asimétrica.
+- **Servidor:** Express con SQLite, organizado por capas en `server/src/`. Expone una sección pública (`POST /api/public/login`), una sección privada protegida por un middleware de autenticación con JWT (`GET /api/private/me`), las tarjetas del propio usuario (`/api/private/cards`), una sección de administración de usuarios solo para administradores (`/api/private/admin/users` y las claves públicas certificadas en `/api/private/admin/public-keys`) y un endpoint de salud. Las tarjetas se guardan en `CARD` y la relación N:N `USER_CARD`.
+- **Seguridad:** el canal está cifrado: cliente y servidor solo atienden por **HTTPS**, cada uno con su propio certificado autofirmado generado con OpenSSL (ver [HTTPS y certificados](#https-y-certificados)). **La contraseña nunca sale del navegador** (paso 8): el cliente la resume (`h = H(pw)`) y la parte en dos mitades de 128 bits, la **clave de login** `K_L`, que es lo único que viaja al servidor, y la **clave de datos** `K_D`, que nunca sale del navegador. El servidor guarda de `K_L` solo una sal por usuario y un hash lento con pimienta (`h_L = scrypt(K_L ‖ pimienta, sal)`, **provisional** hasta que el equipo elija la KDF definitiva) y lo compara en tiempo constante; la pimienta se lee de `LOGIN_PEPPER`. Desde el paso 7, al dar de alta un usuario el navegador genera además el **par de claves RSA-OAEP de 2048 bits** del usuario y guarda en `USER` la clave pública y la clave privada cifrada con AES-128-CBC bajo `K_D` (`client/src/security/claves-usuario.js`), que el servidor no puede abrir. Desde el paso 9, el login devuelve ese material al propio usuario y **el navegador abre su clave privada** con `K_D`, comprueba que corresponde a la pública, se queda con el par en memoria (`CryptoKey` no exportables) y borra `K_D`; si no puede abrirla, no entra en la sesión. **PROVISIONAL:** el resumen de la contraseña es SHA-256 hasta que el equipo entregue SHA3-256. Desde el paso 10 **las tarjetas se cifran en el navegador y el servidor nunca puede leerlas**: por tarjeta se genera una clave aleatoria `K_t` (AES-256), cada valor (número, caducidad, CVV) se cifra con ella en modo GCM con datos asociados que lo ligan a su tarjeta y a su campo, y `K_t` viaja y se guarda envuelta con la clave pública del usuario (`w_U = E_K_U(K_t)`, RSA-OAEP); solo `k_U`, abierta en el login, puede recuperarla (`client/src/security/tarjetas-cifradas.js`). Desde el paso 11 **el servidor certifica la clave pública de cada usuario**: con su par de firma ECDSA P-256 (`server/keys/`) firma `σ_U = Sig_kS(M_U)`, que ata `K_U` al `id` y al email del usuario, y el navegador lo verifica con `K_S`, que va incluida en su código, antes de usar la clave de otro usuario (`client/src/security/certificados.js`). Así una clave pública cambiada en la base de datos se detecta. Lo que sigue sin proteger, a propósito: el token se firma con un secreto HMAC **provisional** hasta que el equipo entregue la firma asimétrica.
 - **Planificación:** el trabajo se divide en pasos pequeños propuestos como cambios de OpenSpec. Consulta la sección [Planificación](#planificación).
 
 ## Estructura
@@ -32,11 +32,14 @@ Es una única base de código JavaScript con un cliente Vite + React y una API E
 
 ```sh
 npm install
+npm run claves:servidor
 npm run db:migrate --workspace=server
 npm run db:seed --workspace=server
 npm run cert
 npm run dev
 ```
+
+`npm run claves:servidor` genera el par de firma del servidor (ECDSA P-256) en `server/keys/`, que está fuera de git, como `certs/`. Con la clave privada `k_S` el servidor firma el certificado de la clave pública de cada usuario (paso 11). La clave pública `K_S` la incluye Vite en el código del cliente al compilar. Sin estas claves no arrancan ni el servidor ni el cliente, y tampoco funciona la semilla. Si ya tenías una base de datos de antes del paso 11, migra y ejecuta `node scripts/certificar-usuarios.mjs` para certificar a los usuarios existentes. Si regeneras el par (`npm run claves:servidor -- --force`), los certificados anteriores dejan de valer: vuelve a certificar con `node scripts/certificar-usuarios.mjs --todos`.
 
 La semilla (`db:seed`) deriva la clave de login y genera las claves de los dos usuarios de prueba con el mismo módulo que usa el navegador, así que después de aplicar una migración nueva hay que volver a sembrar para que los usuarios puedan iniciar sesión. La semilla y el servidor deben usar la misma pimienta: o los dos sin `LOGIN_PEPPER` (pimienta de desarrollo, con aviso en consola) o los dos con el mismo valor, por ejemplo `LOGIN_PEPPER=... npm run db:seed --workspace=server` y después `LOGIN_PEPPER=... npm run dev`; con pimientas distintas el login responde `401`. La derivación solo usa Web Crypto y `scrypt` de Node (20 o posterior); está comprobada en Linux y queda pendiente comprobarla en Windows.
 
@@ -62,6 +65,7 @@ El proceso completo (qué hace cada opción de OpenSSL, cómo comprobar los cert
 
 ```sh
 npm run cert         # Genera los certificados autofirmados (--force para regenerarlos)
+npm run claves:servidor  # Genera el par de firma del servidor en server/keys/ (--force para regenerarlo)
 npm run dev          # Inicia el cliente y el servidor en modo desarrollo
 npm run build        # Compila el cliente en client/dist/
 npm run start:server # Inicia solo el servidor
@@ -79,6 +83,7 @@ npm test --workspace=client  # Ejecuta los tests de la validación del cliente (
 | `LOGIN_PEPPER` | pimienta de desarrollo (pública) | Pimienta del hash de la clave de login. Mínimo 16 caracteres. Debe ser la misma para la semilla y el servidor |
 | `TLS_CERT_FILE` | `server/certs/cert.pem` | Certificado del servidor |
 | `TLS_KEY_FILE` | `server/certs/key.pem` | Clave privada del servidor |
+| `SERVER_SIGNING_KEY_FILE` | `server/keys/firma-privada.pem` | Clave privada de firma `k_S` (ECDSA P-256) con la que el servidor certifica las claves públicas. No tiene valor de desarrollo: si falta, el servidor no arranca |
 
 Si `JWT_SECRET` no está definido, el servidor genera un secreto aleatorio y lo avisa en la consola. Entonces los tokens dejan de valer cada vez que el servidor se reinicia, también cuando `npm run dev` lo recarga tras un cambio de código: habrá que volver a iniciar sesión. Para no perder la sesión al desarrollar, define un secreto propio. Para probar la caducidad, usa un tiempo de vida corto:
 
@@ -185,6 +190,13 @@ curl -s --cacert server/certs/cert.pem https://localhost:3000/api/private/admin/
 
 # Con el token de un empleado → 403 {"error":"Acceso denegado"}
 curl -s --cacert server/certs/cert.pem -i https://localhost:3000/api/private/admin/users -H "Authorization: Bearer $TOKEN"
+
+# Claves públicas certificadas (paso 11) → 200 {"keys":[{"id","email","publicKey","certificate"}]}
+# ids: de 1 a 50 enteros distintos separados por comas; si no, 400. Solo administradores.
+curl -s --cacert server/certs/cert.pem 'https://localhost:3000/api/private/admin/public-keys?ids=1,2' -H "Authorization: Bearer $ADMIN_TOKEN"
+
+# Verifica el certificado de un usuario como lo hará el navegador (y con --alterar, que una clave cambiada no verifica)
+node scripts/certificado-clave.mjs empleado@empresa.com
 ```
 
 Tarjetas con `curl`, con el token del empleado del primer ejemplo. Como la API solo acepta tarjetas cifradas, el cuerpo se genera con `scripts/cifrar-tarjeta.mjs`, que cifra igual que el navegador usando la clave pública del usuario guardada en `server/data/app.sqlite` (hace falta haber sembrado):
@@ -272,6 +284,8 @@ El proyecto usa [OpenSpec](https://github.com/Fission-AI/OpenSpec) (instalado co
 - [`openspec/changes/archive/2026-10-13-paso-4-tabla-tarjetas/`](openspec/changes/archive/2026-10-13-paso-4-tabla-tarjetas/): paso 4, tablas `CARD` y `USER_CARD` con relación N:N y su repositorio. Implementado y archivado; especificación vigente en [`openspec/specs/almacen-tarjetas/`](openspec/specs/almacen-tarjetas/spec.md).
 - [`openspec/changes/archive/2026-10-13-paso-5-dashboard-tarjetas/`](openspec/changes/archive/2026-10-13-paso-5-dashboard-tarjetas/): paso 5, API y dashboard para que cada usuario dé de alta, vea, modifique y elimine sus tarjetas. Implementado y archivado; especificación vigente en [`openspec/specs/panel-tarjetas/`](openspec/specs/panel-tarjetas/spec.md).
 - [`openspec/changes/fase-1-registro-y-cifrado/`](openspec/changes/fase-1-registro-y-cifrado/): propuesta, diseño, especificaciones y tareas de la fase 1, con el registro por invitación, el login sin enviar la contraseña, el doble factor y la bóveda de tarjetas cifrada en el navegador. Cada tarea indica si la implementa el equipo (capa de seguridad) o Claude (resto del sistema).
+- [`docs/roadmap-tarjetas-grupo.md`](docs/roadmap-tarjetas-grupo.md): roadmap de la fase 2 para las tarjetas de grupo y el contrato de corresponsabilidad, con los pasos 11 a 16.
+- [`openspec/changes/paso-11-certificacion-claves-publicas/`](openspec/changes/paso-11-certificacion-claves-publicas/): paso 11, el servidor certifica la clave pública de cada usuario con su par ECDSA P-256 y el navegador verifica el certificado antes de usar la clave de otro usuario. Diagrama en [`docs/diagrama-secuencia-certificacion-claves.md`](docs/diagrama-secuencia-certificacion-claves.md) y código explicado en [`docs/codigo-explicado/paso-11-certificacion-claves.md`](docs/codigo-explicado/paso-11-certificacion-claves.md).
 - [`docs/plan-backend-login.md`](docs/plan-backend-login.md): plan anterior del servidor de login, basado en el contrato `POST /api/login` con `{ "email", "password" }`.
 
 El paso 1 implementa el login con el contrato `POST /api/public/login`. La propuesta de la fase 1 lo sustituirá por un login en varios pasos en el que la contraseña nunca sale del navegador; antes de aplicarla hay que dividirla en pasos pequeños que partan de lo que deja el paso 1.
@@ -283,5 +297,7 @@ La primera memoria de la práctica está en [`docs/primera-memoria/`](docs/prime
 - [Stack tecnológico](docs/primera-memoria/stack-tecnologico.md)
 - [Manual de usuario](docs/primera-memoria/manual-de-usuario.md)
 - [Implementación y seguridad](docs/primera-memoria/implementacion-y-seguridad.md)
+
+Los extractos del código real de cada paso, explicados y con la justificación de los algoritmos, están en [`docs/codigo-explicado/`](docs/codigo-explicado/).
 
 Para entender rápido qué criptografía tiene ya el código y verla con un ejemplo de valores reales: [la criptografía que ya está en el código](docs/criptografia-implementada.md). Se actualiza en cada cambio que toque código criptográfico (regla en `openspec/config.yaml`).

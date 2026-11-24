@@ -38,16 +38,40 @@ export function createUserRepository(knex) {
      * Inserta un usuario con la sal y el hash de su clave de login y su
      * material de claves, y lo devuelve sin nada de eso. Si el email ya
      * existe, propaga el error de restricción única de SQLite.
+     *
+     * `certify(user)` (paso 11) recibe { id, email, publicKey } con el id ya
+     * asignado y devuelve el certificado σ_U en base64; se guarda en la misma
+     * transacción, así que si falla no queda ningún usuario sin certificar.
      */
     async create({
       name, email, isAdmin, loginKeySalt, loginKeyHash, publicKey, encryptedPrivateKey, privateKeyIv,
-    }) {
-      const [created] = await knex('USER')
-        .insert({
-          name, email, isAdmin, loginKeySalt, loginKeyHash, publicKey, encryptedPrivateKey, privateKeyIv,
-        })
-        .returning(ADMIN_COLUMNS);
-      return created;
+    }, { certify } = {}) {
+      return knex.transaction(async (trx) => {
+        const [created] = await trx('USER')
+          .insert({
+            name, email, isAdmin, loginKeySalt, loginKeyHash, publicKey, encryptedPrivateKey, privateKeyIv,
+          })
+          .returning(ADMIN_COLUMNS);
+        if (certify && publicKey) {
+          const publicKeyCertificate = await certify({ id: created.id, email: created.email, publicKey });
+          await trx('USER').where({ id: created.id }).update({ publicKeyCertificate });
+        }
+        return created;
+      });
+    },
+
+    /**
+     * Claves públicas certificadas de los usuarios `ids` que tienen clave y
+     * certificado, ordenadas por id. Solo id, email, publicKey y
+     * publicKeyCertificate.
+     */
+    async findPublicKeys(ids) {
+      return knex('USER')
+        .select('id', 'email', 'publicKey', 'publicKeyCertificate')
+        .whereIn('id', ids)
+        .whereNotNull('publicKey')
+        .whereNotNull('publicKeyCertificate')
+        .orderBy('id');
     },
 
     /**

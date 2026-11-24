@@ -1,11 +1,26 @@
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { derivarClaves, generarClavesUsuario, toBase64 } from '../../client/src/security/claves-usuario.js';
 import { createDatabase } from '../src/infrastructure/database/knex.js';
 
 let testUserKeys;
+
+// Par de firma del servidor solo para los tests (paso 11): se genera uno por
+// proceso en una carpeta temporal y se fuerza SERVER_SIGNING_KEY_FILE, así
+// que la semilla y el servidor de pruebas nunca usan las claves de server/keys/.
+const signingKeyDirectory = mkdtempSync(join(tmpdir(), 'tarjetas-firma-'));
+const testSigningPair = generateKeyPairSync('ec', {
+  namedCurve: 'prime256v1',
+  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  publicKeyEncoding: { type: 'spki', format: 'pem' },
+});
+export const TEST_SIGNING_KEY_FILE = join(signingKeyDirectory, 'firma-privada.pem');
+export const TEST_SIGNING_PUBLIC_KEY_PEM = testSigningPair.publicKey;
+writeFileSync(TEST_SIGNING_KEY_FILE, testSigningPair.privateKey, { mode: 0o600 });
+process.env.SERVER_SIGNING_KEY_FILE = TEST_SIGNING_KEY_FILE;
+process.on('exit', () => rmSync(signingKeyDirectory, { recursive: true, force: true }));
 
 /**
  * Material de claves válido para las altas de prueba, generado una sola vez

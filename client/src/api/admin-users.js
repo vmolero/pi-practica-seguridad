@@ -70,3 +70,15 @@ export async function renameUser(id, name) {
 export async function deleteUser(id) {
   await request(`${USERS_PATH}/${id}`, { method: 'DELETE' });
 }
+
+/**
+ * Claves públicas certificadas de los usuarios `ids` (paso 11):
+ * [{ id, email, publicKey, certificate }]. NO están verificadas: quien vaya a
+ * usar una clave debe pasarla antes por verificarClavePublica
+ * (security/certificados.js) con K_S. Los ids sin clave certificada no vienen.
+ */
+export async function getCertifiedPublicKeys(ids) {
+  const query = encodeURIComponent(ids.join(','));
+  const response = await request(`/api/private/admin/public-keys?ids=${query}`);
+  return (await response.json()).keys;
+}

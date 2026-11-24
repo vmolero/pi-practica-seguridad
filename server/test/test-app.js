@@ -5,10 +5,12 @@ import { createUserAdminService } from '../src/application/user-admin-service.js
 import { createCardRepository } from '../src/infrastructure/database/card-repository.js';
 import { createUserRepository } from '../src/infrastructure/database/user-repository.js';
 import { TOKEN_ISSUER } from '../src/infrastructure/security/issuer.js';
+import { createPublicKeyCertifier } from '../src/infrastructure/security/certificate-message.js';
 import { createLoginKeyService } from '../src/infrastructure/security/login-key-service.js';
+import { loadSigningService } from '../src/infrastructure/security/signing-service.js';
 import { createTokenService } from '../src/infrastructure/security/token-service.js';
 import { DEVELOPMENT_LOGIN_PEPPER } from '../src/config.js';
-import { createTestDatabase } from './helpers.js';
+import { createTestDatabase, TEST_SIGNING_KEY_FILE } from './helpers.js';
 
 export const TEST_JWT_SECRET = 'secreto-de-pruebas-de-al-menos-32-caracteres';
 // La semilla de la base de datos de pruebas usa la pimienta de desarrollo
@@ -30,7 +32,11 @@ export async function startTestServer() {
   const userRepository = createUserRepository(database.knex);
   const loginKeyService = createLoginKeyService({ pepper: TEST_LOGIN_PEPPER });
   const authService = createAuthService({ userRepository, loginKeyService, tokenService });
-  const userAdminService = createUserAdminService({ userRepository, loginKeyService });
+  const userAdminService = createUserAdminService({
+    userRepository,
+    loginKeyService,
+    certifyPublicKey: createPublicKeyCertifier(loadSigningService(TEST_SIGNING_KEY_FILE)),
+  });
   const cardService = createCardService({ cardRepository: createCardRepository(database.knex) });
 
   const server = createApp({ authService, tokenService, userAdminService, userRepository, cardService }).listen(0);

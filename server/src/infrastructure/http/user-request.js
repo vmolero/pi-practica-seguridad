@@ -125,3 +125,19 @@ export function parseUserId(value) {
   const id = Number(value);
   return Number.isSafeInteger(id) ? id : null;
 }
+
+export const MAX_PUBLIC_KEY_IDS = 50;
+
+/**
+ * Convierte el parámetro `ids` de la consulta de claves públicas (paso 11)
+ * en una lista de entre 1 y 50 enteros positivos distintos. Devuelve null si
+ * falta, se repite el parámetro (llega como array) o tiene otra forma.
+ */
+export function parsePublicKeyIds(value) {
+  if (typeof value !== 'string' || value.length === 0) return null;
+  const parts = value.split(',');
+  if (parts.length > MAX_PUBLIC_KEY_IDS) return null;
+  const ids = parts.map(parseUserId);
+  if (ids.some((id) => id === null)) return null;
+  return new Set(ids).size === ids.length ? ids : null;
+}

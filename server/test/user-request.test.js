@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  MAX_PUBLIC_KEY_IDS,
   parseCreateUserRequest,
+  parsePublicKeyIds,
   parseRenameUserRequest,
   parseUserId,
 } from '../src/infrastructure/http/user-request.js';
@@ -123,6 +125,24 @@ describe('parseUserId', () => {
   it('rechaza todo lo demás', () => {
     for (const value of ['0', '-1', 'abc', '1.5', '01', '', ' 1', '99999999999999999999', undefined]) {
       assert.equal(parseUserId(value), null, String(value));
+    }
+  });
+});
+
+describe('parsePublicKeyIds (paso 11)', () => {
+  it('acepta entre 1 y 50 enteros positivos distintos', () => {
+    assert.deepEqual(parsePublicKeyIds('1'), [1]);
+    assert.deepEqual(parsePublicKeyIds('3,1,2'), [3, 1, 2]);
+    const max = Array.from({ length: MAX_PUBLIC_KEY_IDS }, (_, i) => i + 1);
+    assert.deepEqual(parsePublicKeyIds(max.join(',')), max);
+  });
+
+  it('rechaza listas vacías, repetidas, demasiado largas o mal formadas', () => {
+    const tooMany = Array.from({ length: MAX_PUBLIC_KEY_IDS + 1 }, (_, i) => i + 1).join(',');
+    for (const value of [
+      undefined, '', ',', '1,', ',1', '1,1', '0', '-1', '1;2', '1, 2', 'a', "1' OR '1'='1", tooMany, ['1', '2'], { 0: '1' },
+    ]) {
+      assert.equal(parsePublicKeyIds(value), null, JSON.stringify(value));
     }
   });
 });

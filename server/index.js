@@ -8,10 +8,21 @@ import { createCardRepository } from './src/infrastructure/database/card-reposit
 import { createUserRepository } from './src/infrastructure/database/user-repository.js';
 import { createHttpsServer } from './src/infrastructure/http/https-server.js';
 import { TOKEN_ISSUER } from './src/infrastructure/security/issuer.js';
+import { createPublicKeyCertifier } from './src/infrastructure/security/certificate-message.js';
 import { createLoginKeyService } from './src/infrastructure/security/login-key-service.js';
+import { loadSigningService } from './src/infrastructure/security/signing-service.js';
 import { createTokenService } from './src/infrastructure/security/token-service.js';
 
 const config = loadConfig(process.env);
+
+// Par de firma del servidor (paso 11): sin k_S el servidor no arranca.
+let signingService;
+try {
+  signingService = loadSigningService(config.signingKeyFile);
+} catch (error) {
+  console.error(error.message);
+  process.exit(1);
+}
 
 const knex = createDatabase();
 const userRepository = createUserRepository(knex);
@@ -22,7 +33,11 @@ const tokenService = createTokenService({
 });
 const loginKeyService = createLoginKeyService({ pepper: config.loginPepper });
 const authService = createAuthService({ userRepository, loginKeyService, tokenService });
-const userAdminService = createUserAdminService({ userRepository, loginKeyService });
+const userAdminService = createUserAdminService({
+  userRepository,
+  loginKeyService,
+  certifyPublicKey: createPublicKeyCertifier(signingService),
+});
 const cardService = createCardService({ cardRepository: createCardRepository(knex) });
 
 const app = createApp({ authService, tokenService, userAdminService, userRepository, cardService });

@@ -14,6 +14,11 @@ const CERTS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'certs');
 export const DEFAULT_TLS_CERT_FILE = join(CERTS_DIR, 'cert.pem');
 export const DEFAULT_TLS_KEY_FILE = join(CERTS_DIR, 'key.pem');
 
+// Clave privada de firma del servidor k_S que genera `npm run claves:servidor`
+// (paso 11), en server/keys/. No tiene valor de desarrollo: sin ella el
+// servidor no arranca.
+export const DEFAULT_SIGNING_KEY_FILE = join(dirname(fileURLToPath(import.meta.url)), '..', 'keys', 'firma-privada.pem');
+
 /**
  * Lee la configuración del servidor a partir de las variables de entorno.
  * Lanza un Error si algún valor definido no es válido.
@@ -26,6 +31,7 @@ export function loadConfig(env = process.env, { warn = console.warn } = {}) {
     loginPepper: loadLoginPepper(env.LOGIN_PEPPER, warn),
     tlsCertFile: env.TLS_CERT_FILE ? resolve(env.TLS_CERT_FILE) : DEFAULT_TLS_CERT_FILE,
     tlsKeyFile: env.TLS_KEY_FILE ? resolve(env.TLS_KEY_FILE) : DEFAULT_TLS_KEY_FILE,
+    signingKeyFile: env.SERVER_SIGNING_KEY_FILE ? resolve(env.SERVER_SIGNING_KEY_FILE) : DEFAULT_SIGNING_KEY_FILE,
   };
 }
 

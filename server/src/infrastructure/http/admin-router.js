@@ -1,8 +1,11 @@
 import express, { Router } from 'express';
 import { DuplicateEmailError, SelfDeletionError, UserNotFoundError } from '../../application/errors.js';
-import { parseCreateUserRequest, parseRenameUserRequest, parseUserId } from './user-request.js';
+import {
+  parseCreateUserRequest, parsePublicKeyIds, parseRenameUserRequest, parseUserId,
+} from './user-request.js';
 
 export const INVALID_USER_REQUEST = 'Datos de usuario no válidos';
+export const INVALID_PUBLIC_KEY_IDS = 'Lista de usuarios no válida';
 
 /**
  * Sección de administración (/api/private/admin). Se monta dentro de la
@@ -17,6 +20,15 @@ export function createAdminRouter({ userAdminService, requireAdmin }) {
 
   router.get('/users', async (_request, response) => {
     response.json({ users: await userAdminService.list() });
+  });
+
+  // Claves públicas certificadas (paso 11): ?ids=1,2,3. El cliente verifica
+  // cada certificado con K_S antes de usar la clave.
+  router.get('/public-keys', async (request, response) => {
+    const ids = parsePublicKeyIds(request.query.ids);
+    if (!ids) return response.status(400).json({ error: INVALID_PUBLIC_KEY_IDS });
+
+    return response.json({ keys: await userAdminService.publicKeys(ids) });
   });
 
   router.post('/users', async (request, response) => {

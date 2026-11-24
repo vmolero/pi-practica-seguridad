@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import { createCardRepository } from '../src/infrastructure/database/card-repository.js';
-import { encryptedTestCard, getTestUserKeys, loginKeyFor, weakPublicKey } from './helpers.js';
+import {
+  encryptedTestCard, getTestUserKeys, loginKeyFor, TEST_SIGNING_PUBLIC_KEY_PEM, weakPublicKey,
+} from './helpers.js';
+import { importarClaveServidor, verificarClavePublica } from '../../client/src/security/certificados.js';
 import { startTestServer } from './test-app.js';
 
 const USERS_PATH = '/api/private/admin/users';
@@ -251,5 +254,103 @@ describe('administración de usuarios: operaciones', () => {
 
     await expectResponse(client.request('DELETE', `${USERS_PATH}/${admin.id}`, { token: secondAdminToken }), 204);
     await expectResponse(client.request('GET', USERS_PATH, { token: adminToken }), 403, FORBIDDEN);
+  });
+});
+
+describe('claves públicas certificadas (paso 11)', () => {
+  const KEYS_PATH = '/api/private/admin/public-keys';
+  const INVALID_IDS = { error: 'Lista de usuarios no válida' };
+  let server;
+  let client;
+  let K_S;
+
+  before(async () => {
+    server = await startTestServer();
+    client = createClient(server);
+    K_S = await importarClaveServidor(TEST_SIGNING_PUBLIC_KEY_PEM);
+  });
+
+  after(() => server.close());
+
+  const seededIds = async () => (await server.knex('USER').select('id').orderBy('id')).map((row) => row.id);
+
+  it('responde 401 sin token o con un token no válido', async () => {
+    await expectResponse(client.request('GET', `${KEYS_PATH}?ids=1`), 401);
+    await expectResponse(client.request('GET', `${KEYS_PATH}?ids=1`, { token: 'no.es.valido' }), 401);
+  });
+
+  it('responde 403 a un empleado y no devuelve claves', async () => {
+    const ids = (await seededIds()).join(',');
+    await expectResponse(client.request('GET', `${KEYS_PATH}?ids=${ids}`, { token: await client.employeeToken() }), 403, FORBIDDEN);
+  });
+
+  it('devuelve id, email, publicKey y certificate, y cada certificado verifica con K_S', async () => {
+    const ids = await seededIds();
+    const response = await expectResponse(
+      client.request('GET', `${KEYS_PATH}?ids=${ids.join(',')}`, { token: await client.adminToken() }),
+      200,
+    );
+    const { keys } = await response.json();
+    assert.deepEqual(keys.map((key) => key.id), ids);
+    for (const key of keys) {
+      assert.deepEqual(Object.keys(key).sort(), ['certificate', 'email', 'id', 'publicKey']);
+      await verificarClavePublica(K_S, key);
+    }
+  });
+
+  it('no incluye sal, hash ni clave privada cifrada', async () => {
+    const ids = (await seededIds()).join(',');
+    const response = await client.request('GET', `${KEYS_PATH}?ids=${ids}`, { token: await client.adminToken() });
+    const text = await response.text();
+    for (const secret of ['loginKeySalt', 'loginKeyHash', 'encryptedPrivateKey', 'privateKeyIv']) {
+      assert.equal(text.includes(secret), false, secret);
+    }
+    const rows = await server.knex('USER').select('loginKeyHash', 'encryptedPrivateKey');
+    for (const row of rows) {
+      assert.equal(text.includes(row.loginKeyHash), false);
+      assert.equal(text.includes(row.encryptedPrivateKey), false);
+    }
+  });
+
+  it('omite ids inexistentes y usuarios sin certificado', async () => {
+    const [employeeId] = await seededIds();
+    await server.knex('USER').insert({ name: 'Sin certificado', email: 'sin@empresa.com', isAdmin: false, ...KEYS });
+    const { id: uncertifiedId } = await server.knex('USER').where({ email: 'sin@empresa.com' }).first();
+    const response = await client.request(
+      'GET',
+      `${KEYS_PATH}?ids=${employeeId},${uncertifiedId},99999`,
+      { token: await client.adminToken() },
+    );
+    assert.deepEqual((await response.json()).keys.map((key) => key.id), [employeeId]);
+  });
+
+  it('responde 400 a listas mal formadas', async () => {
+    const token = await client.adminToken();
+    const tooMany = Array.from({ length: 51 }, (_, i) => i + 1).join(',');
+    for (const query of ['', '?ids=', '?ids=1,1', '?ids=abc', '?ids=1&ids=2', `?ids=${tooMany}`, "?ids=1%27%20OR%201%3D1"]) {
+      await expectResponse(client.request('GET', `${KEYS_PATH}${query}`, { token }), 400, INVALID_IDS);
+    }
+  });
+
+  it('un usuario dado de alta por el panel queda certificado', async () => {
+    const token = await client.adminToken();
+    const created = await (await expectResponse(
+      client.request('POST', USERS_PATH, { token, body: { ...NEW_USER, email: 'certificada@empresa.com' } }),
+      201,
+    )).json();
+    const { keys } = await (await client.request('GET', `${KEYS_PATH}?ids=${created.id}`, { token })).json();
+    assert.equal(keys.length, 1);
+    const K_U = await verificarClavePublica(K_S, keys[0]);
+    assert.equal(K_U.algorithm.name, 'RSA-OAEP');
+  });
+
+  it('detecta una clave pública cambiada directamente en la base de datos', async () => {
+    const token = await client.adminToken();
+    const [employeeId] = await seededIds();
+    const admin = await server.knex('USER').where({ email: 'admin@empresa.com' }).first();
+    // Ataque: alguien con acceso a la BD pone la clave del administrador en el empleado.
+    await server.knex('USER').where({ id: employeeId }).update({ publicKey: admin.publicKey });
+    const { keys } = await (await client.request('GET', `${KEYS_PATH}?ids=${employeeId}`, { token })).json();
+    await assert.rejects(verificarClavePublica(K_S, keys[0]), /no está certificada/);
   });
 });
