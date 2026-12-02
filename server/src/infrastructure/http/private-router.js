@@ -10,7 +10,7 @@ import { createRequireAdmin } from './require-admin.js';
  * autenticación, incluidas las rutas que no existen.
  */
 export function createPrivateRouter({
-  authMiddleware, userAdminService, userRepository, cardService, groupService,
+  authMiddleware, userAdminService, userRepository, cardService, groupService, groupCardService,
 }) {
   const router = Router();
 
@@ -26,6 +26,7 @@ export function createPrivateRouter({
   router.use('/admin', createAdminRouter({
     userAdminService,
     groupService,
+    groupCardService,
     requireAdmin: createRequireAdmin({ userRepository }),
   }));
 

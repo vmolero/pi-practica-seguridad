@@ -5,10 +5,12 @@ import {
   clearSession,
   getGroupKey,
   getDataKey,
+  getGroupKeysLoad,
   getToken,
   getUserKeys,
   setDataKey,
   setGroupKey,
+  setGroupKeysLoad,
   setToken,
   setUserKeys,
 } from './session.js';
@@ -59,5 +61,13 @@ describe('sesión en memoria', () => {
     clearGroupKeys();
     assert.equal(getGroupKey(1), null);
     assert.equal(getToken(), 'jwt');
+  });
+
+  it('clearSession descarta la carga compartida de grupos (paso 14)', () => {
+    const carga = Promise.resolve({ groups: [] });
+    setGroupKeysLoad(carga);
+    assert.equal(getGroupKeysLoad(), carga);
+    clearSession();
+    assert.equal(getGroupKeysLoad(), null);
   });
 });

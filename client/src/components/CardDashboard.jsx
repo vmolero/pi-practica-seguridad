@@ -1,14 +1,34 @@
-import { useEffect, useState } from 'react';
-import { CARD_DAMAGED_MESSAGE, CardNotFoundError, createCard, deleteCard, listCards, updateCard } from '../api/cards.js';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  CARD_DAMAGED_MESSAGE, CardNotFoundError, createCard, createGroupCard, deleteCard, deleteGroupCard,
+  listCards, revealCard, updateCard, updateGroupCard,
+} from '../api/cards.js';
 import { SessionExpiredError } from '../api/http.js';
 import { formatExpiry, validateCardForm } from '../validation/card.js';
 
 const EMPTY_FORM = { number: '', expiryMonth: '', expiryYear: '', cvv: '' };
+const PERSONAL = 'personal';
+
+/** Segundos que se ven los datos en claro de una tarjeta (paso 14, D7). */
+export const REVEAL_SECONDS = 30;
+export const REVEAL_ERROR = 'No se han podido descifrar los datos de esta tarjeta.';
 
 // Los datos de las tarjetas solo viven en el estado de React: nunca se
 // escriben en la consola ni en el almacenamiento del navegador. Llegan
 // cifrados y cards.js los descifra; aquí solo hay resúmenes (últimos 4
 // dígitos y caducidad) o, si una tarjeta no se puede abrir, `damaged`.
+//
+// Vista en claro (paso 14): «Ver datos» descifra en ese momento y guarda los
+// datos de UNA tarjeta en `revealed`. Se vacía a los 30 s, con «Ocultar»,
+// con otra «Ver datos», al editar o borrar, al ocultar la pestaña y al
+// desmontar el panel (cierre de sesión). No hay botón de copiar.
+
+/** "4111111111111111" → "4111 1111 1111 1111". */
+export function groupDigits(number) {
+  return number.replace(/(.{4})(?=.)/g, '$1 ');
+}
+
+const cardKey = (card) => `${card.group ? 'g' : 'p'}-${card.id}`;
 
 /**
  * Campos de una tarjeta, compartidos por el formulario de alta y el de
@@ -108,8 +128,13 @@ function CardFields({ idPrefix, values, errors, onChange, disabled, editing = fa
  * modificación y borrado. Lo ven todos los usuarios; el servidor solo
  * devuelve y deja cambiar las tarjetas propias, y nunca puede leerlas.
  */
-export default function CardDashboard({ onSessionExpired }) {
+export default function CardDashboard({ user, onSessionExpired }) {
   const [cards, setCards] = useState([]);
+  const [groupCards, setGroupCards] = useState([]);
+  const [groups, setGroups] = useState([]);
+  const [target, setTarget] = useState(PERSONAL); // «Guardar en»: PERSONAL o el id de un grupo
+  const [revealed, setRevealed] = useState(null); // { key, number, expiry, cvv, expiresAt }
+  const [now, setNow] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
   const [alert, setAlert] = useState('');
   const [form, setForm] = useState(EMPTY_FORM);
@@ -129,17 +154,30 @@ export default function CardDashboard({ onSessionExpired }) {
     }
     if (error instanceof CardNotFoundError && cardId) {
       setCards((current) => current.filter((card) => card.id !== cardId));
+      setGroupCards((current) => current.filter((card) => card.id !== cardId));
       setEditing(null);
       setConfirmingId(null);
     }
     setAlert(error.message);
   }
 
+  // Cada «Ver datos» u ocultación invalida los descifrados aún pendientes:
+  // si se pulsa otra tarjeta (u «Ocultar») antes de que termine, el
+  // resultado anterior se descarta y no llega a mostrarse.
+  const revealRequest = useRef(0);
+  const hide = useCallback(() => {
+    revealRequest.current += 1;
+    setRevealed(null);
+  }, []);
+
   useEffect(() => {
     let active = true;
     listCards()
       .then((loaded) => {
-        if (active) setCards(loaded);
+        if (!active) return;
+        setCards(loaded.cards);
+        setGroupCards(loaded.groupCards);
+        setGroups(loaded.groups);
       })
       .catch((error) => {
         if (active) handleError(error);
@@ -152,6 +190,57 @@ export default function CardDashboard({ onSessionExpired }) {
     };
     // handleError solo usa setters y onSessionExpired, que es estable.
   }, [onSessionExpired]);
+
+  // Cuenta atrás de la vista en claro: al llegar a cero se ocultan los datos.
+  useEffect(() => {
+    if (!revealed) return undefined;
+    const tick = () => {
+      const current = Date.now();
+      if (current >= revealed.expiresAt) hide();
+      else setNow(current);
+    };
+    const interval = setInterval(tick, 1000);
+    return () => clearInterval(interval);
+  }, [revealed, hide]);
+
+  // Pestaña oculta → se ocultan los datos. Al desmontar (cierre de sesión),
+  // el estado desaparece con el componente.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') hide();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      hide();
+    };
+  }, [hide]);
+
+  async function handleReveal(card) {
+    setAlert('');
+    hide();
+    const request = revealRequest.current;
+    try {
+      const clear = await revealCard(card);
+      // Otra petición, «Ocultar» o la pestaña oculta mientras se descifraba:
+      // no se muestra nada.
+      if (request !== revealRequest.current || document.visibilityState === 'hidden') return;
+      const start = Date.now();
+      setNow(start);
+      setRevealed({ key: cardKey(card), ...clear, expiresAt: start + REVEAL_SECONDS * 1000 });
+    } catch (error) {
+      if (error instanceof SessionExpiredError) handleError(error);
+      else setAlert(REVEAL_ERROR);
+    }
+  }
+
+  // Grupos en los que el usuario puede guardar: los que ha creado siendo
+  // administrador. Si su K_G no se abrió, el alta avisa con un error. El
+  // servidor vuelve a comprobarlo todo.
+  const writableGroups = user?.isAdmin
+    ? groups.filter((group) => group.createdBy?.id === user.id)
+    : [];
+  const replaceIn = (setter, updated) => setter((current) => current.map((c) => (c.id === updated.id ? updated : c)));
 
   function updateField(event) {
     const { name, value } = event.target;
@@ -168,8 +257,14 @@ export default function CardDashboard({ onSessionExpired }) {
 
     setCreating(true);
     try {
-      const created = await createCard(data);
-      setCards((current) => [...current, created]);
+      const group = writableGroups.find((candidate) => String(candidate.id) === String(target));
+      if (group) {
+        const created = await createGroupCard(group, data);
+        setGroupCards((current) => [...current, created]);
+      } else {
+        const created = await createCard(data);
+        setCards((current) => [...current, created]);
+      }
       setForm(EMPTY_FORM);
     } catch (error) {
       // Se conservan el número y la caducidad; el CVV se borra siempre.
@@ -183,7 +278,9 @@ export default function CardDashboard({ onSessionExpired }) {
   function startEditing(card) {
     setAlert('');
     setConfirmingId(null);
+    hide();
     setEditing({
+      key: cardKey(card),
       id: card.id,
       values: { number: '', expiryMonth: String(card.expiryMonth), expiryYear: String(card.expiryYear), cvv: '' },
       errors: {},
@@ -214,8 +311,8 @@ export default function CardDashboard({ onSessionExpired }) {
 
     setBusyId(card.id);
     try {
-      const updated = await updateCard(card, data);
-      setCards((current) => current.map((candidate) => (candidate.id === updated.id ? updated : candidate)));
+      if (card.group) replaceIn(setGroupCards, await updateGroupCard(card, data));
+      else replaceIn(setCards, await updateCard(card, data));
       setEditing(null);
     } catch (error) {
       setEditing((current) => current && { ...current, values: { ...current.values, cvv: '' }, errors: {} });
@@ -225,25 +322,137 @@ export default function CardDashboard({ onSessionExpired }) {
     }
   }
 
-  function startConfirming(id) {
+  function startConfirming(card) {
     setAlert('');
     setEditing(null);
-    setConfirmingId(id);
+    hide();
+    setConfirmingId(cardKey(card));
   }
 
-  async function handleDelete(id) {
+  async function handleDelete(card) {
     if (busyId) return;
     setAlert('');
-    setBusyId(id);
+    setBusyId(card.id);
     try {
-      await deleteCard(id);
-      setCards((current) => current.filter((card) => card.id !== id));
+      if (card.group) {
+        await deleteGroupCard(card);
+        setGroupCards((current) => current.filter((candidate) => candidate.id !== card.id));
+      } else {
+        await deleteCard(card.id);
+        setCards((current) => current.filter((candidate) => candidate.id !== card.id));
+      }
       setConfirmingId(null);
     } catch (error) {
-      handleError(error, id);
+      handleError(error, card.id);
     } finally {
       setBusyId(null);
     }
+  }
+
+  // Fila de una tarjeta, propia o de grupo.
+  function renderCard(card) {
+    const key = cardKey(card);
+    const isEditing = editing?.key === key;
+    const isConfirming = confirmingId === key;
+    const busy = busyId === card.id;
+    const canManage = !card.group || card.canManage;
+    const shown = revealed?.key === key ? revealed : null;
+    const label = card.damaged ? 'Tarjeta dañada' : `Tarjeta terminada en ${card.last4}`;
+    const secondsLeft = shown ? Math.max(0, Math.ceil((shown.expiresAt - now) / 1000)) : 0;
+
+    return (
+      <li key={key} className="card-row" data-kind={card.group ? 'group' : 'personal'}>
+        <div className="card-summary">
+          {card.damaged ? (
+            <span className="card-number card-damaged" role="status">{CARD_DAMAGED_MESSAGE}</span>
+          ) : shown ? (
+            <>
+              <span className="card-number card-revealed" aria-label={`Número completo de la ${label.toLowerCase()}`}>
+                {groupDigits(shown.number)}
+              </span>
+              <span className="card-expiry">Caduca {shown.expiry} · CVV <span className="card-cvv">{shown.cvv}</span></span>
+              <span className="card-countdown" aria-live="polite">Se ocultará en {secondsLeft} s</span>
+            </>
+          ) : (
+            <>
+              <span className="card-number" aria-label={label}>
+                •••• {card.last4}
+              </span>
+              <span className="card-expiry">Caduca {formatExpiry(card.expiryMonth, card.expiryYear)}</span>
+            </>
+          )}
+          {/* React escapa el texto: el nombre del grupo no se interpreta como HTML. */}
+          {card.group && <span className="card-group">Grupo: {card.group.name}</span>}
+        </div>
+
+        {isEditing ? (
+          <form className="card-edit-form" onSubmit={(event) => handleUpdate(event, card)} noValidate>
+            <CardFields
+              idPrefix={`edit-${card.id}`}
+              values={editing.values}
+              errors={editing.errors}
+              onChange={updateEditingField}
+              disabled={busy}
+              editing
+            />
+            <div className="row-actions">
+              <button type="submit" disabled={busy}>Guardar</button>
+              <button type="button" className="secondary" onClick={() => setEditing(null)} disabled={busy}>
+                Cancelar
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className="row-actions">
+            {isConfirming ? (
+              <>
+                <span className="confirm-text">
+                  {card.damaged ? '¿Eliminar la tarjeta dañada?' : `¿Eliminar la tarjeta •••• ${card.last4}?`}
+                </span>
+                <button type="button" className="danger" onClick={() => handleDelete(card)} disabled={busy}>
+                  Confirmar
+                </button>
+                <button type="button" className="secondary" onClick={() => setConfirmingId(null)} disabled={busy}>
+                  Cancelar
+                </button>
+              </>
+            ) : (
+              <>
+                {!card.damaged && (shown ? (
+                  <button type="button" className="secondary" onClick={hide} aria-label={`Ocultar los datos de la ${label.toLowerCase()}`}>
+                    Ocultar
+                  </button>
+                ) : (
+                  <button type="button" className="secondary" onClick={() => handleReveal(card)} aria-label={`Ver los datos de la ${label.toLowerCase()}`}>
+                    Ver datos
+                  </button>
+                ))}
+                {canManage && !card.damaged && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => startEditing(card)}
+                    aria-label={`Editar la ${label.toLowerCase()}`}
+                  >
+                    Editar
+                  </button>
+                )}
+                {canManage && (
+                  <button
+                    type="button"
+                    className="danger"
+                    onClick={() => startConfirming(card)}
+                    aria-label={`Eliminar la ${label.toLowerCase()}`}
+                  >
+                    Eliminar
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </li>
+    );
   }
 
   return (
@@ -260,96 +469,35 @@ export default function CardDashboard({ onSessionExpired }) {
       </div>
 
       {loading && <p className="admin-empty">Cargando tarjetas…</p>}
-      {!loading && cards.length === 0 && (
+      {!loading && cards.length === 0 && groupCards.length === 0 && (
         <p className="admin-empty">Todavía no has guardado ninguna tarjeta.</p>
       )}
-      {!loading && cards.length > 0 && (
+      {!loading && cards.length + groupCards.length > 0 && (
         <ul className="card-list" aria-label="Tus tarjetas">
-          {cards.map((card) => {
-            const isEditing = editing?.id === card.id;
-            const isConfirming = confirmingId === card.id;
-            const busy = busyId === card.id;
-            const label = card.damaged ? 'Tarjeta dañada' : `Tarjeta terminada en ${card.last4}`;
-
-            return (
-              <li key={card.id} className="card-row">
-                {card.damaged ? (
-                  <div className="card-summary">
-                    <span className="card-number card-damaged" role="status">{CARD_DAMAGED_MESSAGE}</span>
-                  </div>
-                ) : (
-                  <div className="card-summary">
-                    <span className="card-number" aria-label={label}>
-                      •••• {card.last4}
-                    </span>
-                    <span className="card-expiry">Caduca {formatExpiry(card.expiryMonth, card.expiryYear)}</span>
-                  </div>
-                )}
-
-                {isEditing ? (
-                  <form className="card-edit-form" onSubmit={(event) => handleUpdate(event, card)} noValidate>
-                    <CardFields
-                      idPrefix={`edit-${card.id}`}
-                      values={editing.values}
-                      errors={editing.errors}
-                      onChange={updateEditingField}
-                      disabled={busy}
-                      editing
-                    />
-                    <div className="row-actions">
-                      <button type="submit" disabled={busy}>Guardar</button>
-                      <button type="button" className="secondary" onClick={() => setEditing(null)} disabled={busy}>
-                        Cancelar
-                      </button>
-                    </div>
-                  </form>
-                ) : (
-                  <div className="row-actions">
-                    {isConfirming ? (
-                      <>
-                        <span className="confirm-text">
-                          {card.damaged ? '¿Eliminar la tarjeta dañada?' : `¿Eliminar la tarjeta •••• ${card.last4}?`}
-                        </span>
-                        <button type="button" className="danger" onClick={() => handleDelete(card.id)} disabled={busy}>
-                          Confirmar
-                        </button>
-                        <button type="button" className="secondary" onClick={() => setConfirmingId(null)} disabled={busy}>
-                          Cancelar
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        {!card.damaged && (
-                          <button
-                            type="button"
-                            className="secondary"
-                            onClick={() => startEditing(card)}
-                            aria-label={`Editar la ${label.toLowerCase()}`}
-                          >
-                            Editar
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="danger"
-                          onClick={() => startConfirming(card.id)}
-                          aria-label={`Eliminar la ${label.toLowerCase()}`}
-                        >
-                          Eliminar
-                        </button>
-                      </>
-                    )}
-                  </div>
-                )}
-              </li>
-            );
-          })}
+          {cards.map(renderCard)}
+          {groupCards.map(renderCard)}
         </ul>
       )}
 
       {!loading && (
         <form className="login-form admin-form" onSubmit={handleCreate} noValidate>
           <h3>Añadir una tarjeta</h3>
+          {writableGroups.length > 0 && (
+            <div className="field">
+              <label htmlFor="new-card-target">Guardar en</label>
+              <select
+                id="new-card-target"
+                value={target}
+                onChange={(event) => setTarget(event.target.value)}
+                disabled={creating}
+              >
+                <option value={PERSONAL}>Mis tarjetas</option>
+                {writableGroups.map((group) => (
+                  <option key={group.id} value={String(group.id)}>Grupo: {group.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
           <CardFields
             idPrefix="new-card"
             values={form}

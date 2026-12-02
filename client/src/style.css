@@ -600,6 +600,36 @@ h3 {
   letter-spacing: normal;
 }
 
+/* Tarjetas de grupo y vista en claro (paso 14) */
+.card-group {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.card-revealed {
+  word-spacing: 0.2em;
+}
+
+.card-cvv {
+  font-family: var(--mono);
+  color: var(--ink);
+}
+
+.card-countdown {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.field select {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+
 /* Grupos (paso 12) */
 .group-info {
   display: flex;

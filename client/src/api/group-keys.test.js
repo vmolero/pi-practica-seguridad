@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { afterEach, before, describe, it } from 'node:test';
 import { abrirClavePrivada, generarClavesUsuario, importarClavePublica } from '../security/claves-usuario.js';
 import { generarClaveGrupo } from '../security/claves-grupo.js';
-import { abrirClavesDeGrupos } from './group-keys.js';
-import { clearSession, getGroupKey, setUserKeys } from './session.js';
+import { abrirClavesDeGrupos, cargarClavesDeGrupos } from './group-keys.js';
+import { clearSession, getGroupKey, setToken, setUserKeys } from './session.js';
 
 let keys;
 let grupos;
@@ -57,5 +57,57 @@ describe('abrirClavesDeGrupos', () => {
     setUserKeys({ publicKey: keys.publicKey, privateKey: { otra: true } });
     await pendiente;
     assert.equal(getGroupKey(7), null);
+  });
+});
+
+describe('cargarClavesDeGrupos (paso 14)', () => {
+  const originalFetch = globalThis.fetch;
+  let peticiones;
+
+  function stubFetch(status = 200) {
+    peticiones = 0;
+    globalThis.fetch = async () => {
+      peticiones += 1;
+      return new Response(JSON.stringify(status === 200 ? { groups: grupos } : {}), { status });
+    };
+  }
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it('carga y abre una sola vez por sesión y comparte la promesa', async () => {
+    setToken('jwt');
+    setUserKeys(keys);
+    stubFetch();
+    const [a, b] = await Promise.all([cargarClavesDeGrupos(), cargarClavesDeGrupos()]);
+    assert.equal(a, b);
+    await cargarClavesDeGrupos();
+    assert.equal(peticiones, 1);
+    assert.equal(a.groups.length, 3);
+    assert.equal(a.estado.get(7), true);
+    assert.ok(getGroupKey(7));
+  });
+
+  it('clearSession descarta la carga: la sesión siguiente vuelve a cargar', async () => {
+    setToken('jwt');
+    setUserKeys(keys);
+    stubFetch();
+    await cargarClavesDeGrupos();
+    clearSession();
+    assert.equal(getGroupKey(7), null);
+    setToken('jwt');
+    setUserKeys(keys);
+    await cargarClavesDeGrupos();
+    assert.equal(peticiones, 2);
+  });
+
+  it('si la carga falla se descarta y se puede reintentar', async () => {
+    setToken('jwt');
+    setUserKeys(keys);
+    stubFetch(500);
+    await assert.rejects(cargarClavesDeGrupos());
+    stubFetch();
+    assert.equal((await cargarClavesDeGrupos()).estado.get(7), true);
   });
 });

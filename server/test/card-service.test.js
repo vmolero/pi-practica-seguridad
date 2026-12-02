@@ -58,6 +58,24 @@ function createInMemoryCardRepository() {
 }
 
 const ENCRYPTED_KEYS = ['createdAt', 'cvv', 'expiry', 'id', 'number', 'wrappedKey'];
+const GROUP_ID = 'b6f1c2de-0000-4000-8000-000000000009';
+
+// Tarjeta del grupo 7, creado por el usuario 1, con los usuarios 1 y 3 como miembros.
+function createInMemoryGroupCardRepository() {
+  const card = {
+    id: GROUP_ID, ...CARD_DATA, wrappedKey: 'wG', wrappedKeyIv: 'vi', keyVersion: 1,
+    group: { id: 7, name: 'Viajes' }, createdBy: 1, createdAt: 'c9', updatedAt: 'c9',
+  };
+  const members = new Set([1, 3]);
+  return {
+    async listForMember(userId) {
+      return members.has(userId) ? [card] : [];
+    },
+    async isVisibleTo(cardId, userId) {
+      return cardId === GROUP_ID && members.has(userId);
+    },
+  };
+}
 
 describe('cardService', () => {
   let repository;
@@ -65,11 +83,11 @@ describe('cardService', () => {
 
   beforeEach(() => {
     repository = createInMemoryCardRepository();
-    service = createCardService({ cardRepository: repository });
+    service = createCardService({ cardRepository: repository, groupCardRepository: createInMemoryGroupCardRepository() });
   });
 
   it('lista las tarjetas cifradas con la clave envuelta del usuario', async () => {
-    const list = await service.list(1);
+    const { cards: list } = await service.list({ id: 1, isAdmin: true });
     assert.equal(list.length, 2);
     for (const card of list) assert.deepEqual(Object.keys(card).sort(), ENCRYPTED_KEYS);
     assert.deepEqual(list[0].number, value('num'));
@@ -99,6 +117,26 @@ describe('cardService', () => {
   it('borra una tarjeta propia', async () => {
     await service.remove(1, OWN_ID);
     assert.equal(await repository.findForUser(OWN_ID, 1), undefined);
+  });
+
+  it('añade groupCards con canManage solo para el administrador creador (paso 14)', async () => {
+    const creator = await service.list({ id: 1, isAdmin: true });
+    assert.deepEqual(creator.groupCards.map((card) => [card.id, card.canManage, card.group.name]), [[GROUP_ID, true, 'Viajes']]);
+    assert.deepEqual(Object.keys(creator.groupCards[0]).sort(), [
+      'canManage', 'createdAt', 'cvv', 'expiry', 'group', 'id', 'keyVersion', 'number', 'wrappedKey', 'wrappedKeyIv',
+    ]);
+    assert.equal((await service.list({ id: 1, isAdmin: false })).groupCards[0].canManage, false);
+    assert.equal((await service.list({ id: 3, isAdmin: false })).groupCards[0].canManage, false);
+    assert.deepEqual((await service.list({ id: 2, isAdmin: false })).groupCards, []);
+  });
+
+  it('responde 403 a un miembro y 404 a quien no lo es por las rutas personales (paso 14)', async () => {
+    await assert.rejects(service.update(3, GROUP_ID, { cvv: value('x') }), CardForbiddenError);
+    await assert.rejects(service.remove(1, GROUP_ID), CardForbiddenError);
+    await assert.rejects(service.update(2, GROUP_ID, { cvv: value('x') }), CardNotFoundError);
+    await assert.rejects(service.remove(2, GROUP_ID), CardNotFoundError);
+    assert.equal(repository.calls.updateForOwner, 0);
+    assert.equal(repository.calls.removeForOwner, 0);
   });
 
   it('trata una tarjeta sin relación como inexistente', async () => {

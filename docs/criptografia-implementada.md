@@ -31,6 +31,9 @@ cifradas de extremo a extremo (paso 10)». Los símbolos (`K_L`, `K_D`, `c_kU`,
    administrador envuelve con la clave pública **certificada** de cada
    miembro. El servidor solo guarda las envolturas; cada miembro abre la suya
    con su clave privada (paso 13).
+6. Una tarjeta de grupo se cifra como una personal, pero su `K_t` se envuelve
+   con `K_G` (AES-256-GCM, con datos asociados que la atan a la tarjeta y a la
+   versión de `K_G`). Cualquier miembro la abre; el servidor no (paso 14).
 
 ```
 contraseña ──H──▶ h (32 bytes) ──┬── h[0..15]  = K_L ──▶ viaja al servidor ──▶ h_L = scrypt(K_L ‖ pimienta, sal)
@@ -41,6 +44,9 @@ tarjeta: K_t ←aleatoria──▶ c_x = AES-GCM(K_t, VI_x, m_x, AAD = "id:campo
 
 grupo:   Ver_KS(M_U, σ_U) de cada miembro ──▶ K_G ←aleatoria──▶ w_G,U = RSA-OAEP(K_U, K_G, label = L_v)  ──▶ al servidor
          k_U (del login) ──▶ K_G = RSA-OAEP⁻¹(k_U, w_G,U, label = L_v) ──▶ CryptoKey no exportable (wrapKey/unwrapKey) ◀── del servidor
+
+tarjeta  K_t ←aleatoria──▶ c_x como arriba  y  w_t,G = AES-GCM(K_G, VI_w, K_t, AAD = "tarjeta:id:vv")  ──▶ al servidor
+de grupo K_G (de la sesión) ──▶ K_t = AES-GCM⁻¹(K_G, VI_w, w_t,G) no exportable ──▶ m_x = AES-GCM⁻¹(K_t, VI_x, c_x) ◀── del servidor
 ```
 
 ## Dónde está el código
@@ -67,6 +73,10 @@ grupo:   Ver_KS(M_U, σ_U) de cada miembro ──▶ K_G ←aleatoria──▶ w
 | `client/src/security/claves-grupo.js` | `etiquetaClaveGrupo(v)` → `L_v`. `envolverClaveParaMiembros(K_S, miembros, claves)` verifica cada `σ_U` y llama a `generarClaveGrupo`, que genera `K_G`, la envuelve para cada miembro y borra sus bytes. `abrirClaveGrupo(k_U, { wrappedKey, keyVersion })` → `K_G` como `CryptoKey` no exportable. | En el navegador del administrador, al crear un grupo, y en el de cada miembro, al cargar «Mis grupos» (paso 13). También en el script. |
 | `client/src/api/group-keys.js` y `client/src/api/session.js` | `abrirClavesDeGrupos(grupos)`: abre la `K_G` de cada grupo y la guarda en la sesión, solo si la sesión sigue siendo la misma. `clearSession()` las descarta. | Panel «Mis grupos», tras el login (paso 13). |
 | `server/src/infrastructure/http/group-request.js` y `server/src/infrastructure/database/group-repository.js` | Forma del alta (2 a 50 miembros, base64 estricto de 256 a 512 bytes) y, en la transacción, que cada envoltura mide el módulo RSA de la `K_U` de su miembro. No pueden abrir ninguna. | `POST /api/private/admin/groups` (paso 13). |
+| `client/src/security/tarjetas-cifradas.js` (paso 14) | `aadEnvolturaGrupo(id, v)` → `AAD_w`. `cifrarTarjetaGrupo(K_G, v, tarjeta)`: genera `K_t`, cifra los valores como el paso 10, envuelve `K_t` con `wrapKey` (copia exportable solo para eso) y borra sus bytes. `abrirClaveTarjetaGrupo(K_G, tarjeta)` → `K_t` no exportable con `unwrapKey`. `descifrarTarjetaGrupo`. | En el navegador: alta de una tarjeta de grupo, listado, edición y «Ver datos». También en la semilla y en el script. |
+| `client/src/api/group-keys.js` (paso 14) y `client/src/api/cards.js` | `cargarClavesDeGrupos()`: abre las `K_G` una vez por sesión para «Mis grupos» y «Mis tarjetas». `createGroupCard`, `updateGroupCard`, `deleteGroupCard`, y `revealCard(tarjeta)`, que descifra en el momento para la vista en claro. | Panel «Mis tarjetas». |
+| `server/src/infrastructure/http/group-card-request.js` y `server/src/infrastructure/database/group-card-repository.js` | Forma del alta (`w_t,G` de 48 bytes, VI de 12, `keyVersion` entera ≥ 1, sin campos de más) y, en la transacción, que el grupo es de quien escribe y que `keyVersion` es la actual. No pueden abrir nada. | `POST /api/private/admin/groups/:groupId/cards` (paso 14). |
+| `scripts/tarjeta-grupo.mjs` | Genera una `K_G` y una `K_t` de prueba, envuelve, abre y descifra una tarjeta fija. `--id-mal` y `--version-mal` muestran que la envoltura no se abre con otro id ni con otra versión. Imprime las claves solo para la demostración; no usa la base de datos. | A mano, para reproducir el ejemplo. |
 | `scripts/clave-grupo.mjs` | `envolver`: verifica los certificados, genera `K_G` y saca el cuerpo del alta. `abrir`: abre la envoltura de un miembro con su contraseña (`--etiqueta-mal` muestra que otra versión no se abre). Imprime `K_G` solo para la demostración. | A mano, para reproducir el ejemplo. |
 | `scripts/generar-claves-servidor.mjs` | `npm run claves:servidor`: genera `(K_S, k_S)` en `server/keys/`. | Una vez, antes del primer arranque. |
 | `scripts/certificar-usuarios.mjs` y `scripts/certificado-clave.mjs` | Certifican a los usuarios que no tienen certificado (o a todos con `--todos`) y muestran `K_S`, `M_U` y `σ_U` de un usuario con el resultado de verificarlo. | A mano, tras migrar o para reproducir el ejemplo. |
@@ -230,6 +240,46 @@ Al cargar «Mis grupos», en el navegador de cada miembro U
 Por qué AES-256, RSA-OAEP y la etiqueta, y qué alternativas se descartaron:
 ver
 [codigo-explicado/paso-13-clave-grupo.md](codigo-explicado/paso-13-clave-grupo.md#por-qué-estos-algoritmos).
+
+### Crear y abrir una tarjeta de grupo (paso 14)
+
+Al guardar una tarjeta en el grupo G, en el navegador del administrador A que
+lo creó (`CardDashboard.jsx` → `createGroupCard` → `cifrarTarjetaGrupo`):
+
+1. Valida el número (Luhn), la caducidad y el CVV, como en el paso 10.
+2. `id` ← `crypto.randomUUID()`; `K_t` ← 32 bytes de `crypto.getRandomValues`.
+3. Importa `K_t` como AES-GCM **no exportable** y cifra cada valor como en el
+   paso 10: `c_x = AES-256-GCM(K_t, VI_x, m_x relleno, AAD = "<id>:<campo>")`
+   (35, 23 y 20 bytes).
+4. `VI_w` ← 12 bytes aleatorios; `AAD_w = "tarjeta:<id>:v<v>"`, con `v` la
+   `keyVersion` del grupo.
+5. Importa una copia **exportable** de `K_t` (solo uso `encrypt`) y calcula
+   `w_t,G = wrapKey("raw", K_t, K_G, {AES-GCM, VI_w, AAD_w})`: 48 bytes.
+6. `K_t.fill(0)` en un `finally`, también si algo falla.
+7. `POST /api/private/admin/groups/G/cards` con `{ id, number, expiry, cvv,
+   wrappedKey, wrappedKeyIv, keyVersion }`. El servidor comprueba los
+   tamaños y, en una transacción, que G es de A y que `keyVersion` es la
+   actual; inserta en `CARD` y `GROUP_CARD`, o nada.
+
+Al cargar «Mis tarjetas», en el navegador de cada miembro U
+(`listCards` → `descifrarTarjetaGrupo`):
+
+8. `cargarClavesDeGrupos()` abre las `K_G` (paso 13), una vez por sesión.
+9. `GET /api/private/cards` → `groupCards` con `w_t,G`, `VI_w`, `keyVersion`
+   y el grupo.
+10. Exige `|w_t,G| = 48` y `|VI_w| = 12` y hace
+    `K_t = unwrapKey("raw", w_t,G, K_G, {AES-GCM, VI_w, AAD_w}, AES-GCM, no exportable, [encrypt, decrypt])`.
+    Si la etiqueta GCM no cuadra (otra `K_G`, otro id, otra versión, bytes
+    cambiados), falla.
+11. Descifra los tres valores con `K_t` y muestra «•••• últimos 4» y la
+    caducidad, o «Tarjeta dañada» si algo falla.
+12. «Ver datos» repite 10 y 11 en el momento (`revealCard`) y muestra los
+    datos completos 30 segundos.
+
+Por qué AES-GCM para la envoltura, el AAD y las alternativas descartadas
+(AES-KW, RSA por miembro, cifrar con `K_G` directamente, VI determinista):
+ver
+[codigo-explicado/paso-14-tarjetas-grupo.md](codigo-explicado/paso-14-tarjetas-grupo.md#por-qué-estos-algoritmos).
 
 ## Ejemplo con valores reales
 
@@ -531,6 +581,58 @@ RSA-OAEP⁻¹ falla: la envoltura no se abre con esta etiqueta → «No se ha po
 `K_G` y las envolturas serán otras en cada ejecución. La aplicación nunca
 muestra, guarda ni envía `K_G`: el script la imprime solo para poder comparar.
 
+### Tarjeta de grupo (paso 14)
+
+```bash
+node scripts/tarjeta-grupo.mjs
+```
+
+El script genera una `K_G` de prueba (en la aplicación la genera el
+administrador en el paso 13), cifra una tarjeta fija para el grupo con
+`cifrarTarjetaGrupo`, abre la envoltura con `abrirClaveTarjetaGrupo` y la
+descifra. Salida real (02/12/2026):
+
+```
+K_G                c06a6b62ad5426a7cd884f274c94010a03f08f8d1a3bbec2cb821317d7031db8
+id                 3f2b6c1a-8d4e-4f7a-9b2c-5e6d7f8a9b0c
+AAD_w              tarjeta:3f2b6c1a-8d4e-4f7a-9b2c-5e6d7f8a9b0c:v1
+VI_w   (12 bytes)  74912a4e14e6dc79ebd10fa8
+w_t,G  (48 bytes)  b7dcfe1e66de938b2def1ecc494674735308a7b1a2acf24672cac776870959be6f5c28f2fd5fe81c625f76052e9d000a
+c_number (35 B)    3791a4a55b9d04aeb4f9b40f2b59914c8dc66a7b8c9c6ca6aec5fb290ea4365d7068e5
+c_expiry (23 B)    2642cc4619fd828f1263747bf36408f7deb4b161bec94d
+c_cvv    (20 B)    f80bb5a82f6402268aad17feb61c82d46576456a
+K_t                a0daff59695ec1c4bf64235cbca14f12a4de36f12b35983a9bcc0ad828a6c624
+K_t abierta: exportable = false | usos = encrypt, decrypt
+
+Descifrada: 5555555555554444 06/2029 321
+```
+
+- `w_t,G` mide 48 bytes: los 32 de `K_t` cifrados más los 16 de la etiqueta
+  GCM. Los valores miden lo mismo que en una tarjeta personal.
+- `K_t` se imprime a partir de los bytes que genera el script; la `K_t`
+  abierta con `unwrapKey` **no es exportable**, como en el navegador de un
+  miembro.
+
+Con otro id o con otra versión de `K_G`, la etiqueta GCM no cuadra:
+
+```bash
+node scripts/tarjeta-grupo.mjs --id-mal
+node scripts/tarjeta-grupo.mjs --version-mal
+```
+
+```
+No se abre con id 0a1b2c3d-4e5f-4a6b-9c8d-7e6f5a4b3c2d: No se ha podido descifrar la tarjeta.
+No se abre con versión 2: No se ha podido descifrar la tarjeta.
+```
+
+Las claves y los cifrados serán otros en cada ejecución. La aplicación nunca
+muestra, guarda ni envía `K_G` ni `K_t`: el script las imprime solo para poder
+comparar.
+
+En la base de datos de desarrollo, la semilla guarda una tarjeta grupal en el
+grupo «Viajes de empresa» con el mismo código. Una consulta a `CARD` y
+`GROUP_CARD` solo devuelve base64; ningún número ni fecha en claro.
+
 ## Qué es provisional y qué falta
 
 | Pieza | Estado | Quién |
@@ -545,7 +647,9 @@ muestra, guarda ni envía `K_G`: el script la imprime solo para poder comparar.
 | Cifrado de tarjetas con `K_U` / `k_U` | Hecho (paso 10): `K_t` AES-256 por tarjeta, GCM con datos asociados por valor, `w_U` con RSA-OAEP. | — |
 | Firma del token de sesión | Provisional HS256; falta la firma asimétrica del servidor. | Equipo |
 | Grupos de usuarios | Hechos (paso 12): nombre y pertenencia en claro, porque el servidor los usa para autorizar. Solo pueden ser miembros usuarios con `K_U` certificada. | — |
-| Clave de grupo `K_G` | Hecha (paso 13): AES-256 aleatoria, envuelta con RSA-OAEP y etiqueta `L_v` para la `K_U` certificada de cada miembro; abierta en memoria como `CryptoKey` no exportable. Todavía no cifra nada (pasos 14 y 15). Falta rotarla al cambiar los miembros (paso 16) y firmar el alta para que un miembro sepa que `K_G` viene de su administrador. | Pasos 14 a 16 |
+| Clave de grupo `K_G` | Hecha (paso 13): AES-256 aleatoria, envuelta con RSA-OAEP y etiqueta `L_v` para la `K_U` certificada de cada miembro; abierta en memoria como `CryptoKey` no exportable. Envuelve las `K_t` de las tarjetas de grupo desde el paso 14; envolverá la del contrato (paso 15). Falta rotarla al cambiar los miembros (paso 16) y firmar el alta para que un miembro sepa que `K_G` viene de su administrador. | Pasos 15 y 16 |
+| Tarjetas de grupo | Hechas (paso 14): `K_t` envuelta con AES-256-GCM bajo `K_G`, AAD `tarjeta:<id>:v<v>`; escribe solo el creador del grupo. Falta firmarlas (un administrador malicioso puede cifrar datos falsos) y un contador por tarjeta contra la reposición de valores antiguos. | Fase de firmas |
+| Vista en claro | Hecha (paso 14): una tarjeta a la vez, 30 segundos, sin copiar ni guardar nada. Las cadenas de JavaScript no se pueden borrar de la memoria. | — |
 | Datos de las tarjetas | Cifrados en el navegador; el servidor solo guarda cifrados y claves envueltas. Compartir y rotar `K_t` quedan para la fase 2. | Fase 2 |
 
 Las pruebas de contrato (`client/src/security/claves-usuario.test.js`,

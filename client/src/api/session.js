@@ -8,10 +8,13 @@
 //          abiertas en el login y usadas mientras dura la sesión.
 //   K_G    Clave de cada grupo (paso 13): groupId → CryptoKey AES-GCM no
 //          exportable (wrapKey/unwrapKey), abierta con k_U tras el login.
+//   carga  Promesa de la carga de grupos y K_G (paso 14), compartida por
+//          «Mis tarjetas» y «Mis grupos» para hacerla una vez por sesión.
 let token = null;
 let dataKey = null;
 let userKeys = null;
 const groupKeys = new Map();
+let groupKeysLoad = null;
 
 export function setToken(value) {
   token = value;
@@ -53,6 +56,14 @@ export function clearGroupKeys() {
   groupKeys.clear();
 }
 
+export function setGroupKeysLoad(promise) {
+  groupKeysLoad = promise;
+}
+
+export function getGroupKeysLoad() {
+  return groupKeysLoad;
+}
+
 /**
  * Descarta el token, borra K_D de la memoria y suelta las claves del usuario
  * y las de sus grupos.
@@ -63,4 +74,5 @@ export function clearSession() {
   dataKey = null;
   userKeys = null;
   groupKeys.clear();
+  groupKeysLoad = null;
 }

@@ -16,6 +16,17 @@
 // se abre con k_U. Cualquier cambio en c_x o VI_x, o su traslado a otra
 // tarjeta u otro campo, hace fallar la etiqueta de GCM: TarjetaCifradaError.
 //
+// Tarjetas de grupo (paso 14; ver docs/diagrama-secuencia-tarjeta-grupo.md):
+//
+//   K_G                         clave del grupo (paso 13), usos wrapKey/unwrapKey
+//   VI_w                        vector de 12 bytes aleatorio, uno por envoltura
+//   AAD_w = "tarjeta:<id>:v<v>" liga la envoltura a su tarjeta y a la versión de K_G
+//   w_t,G = AES-256-GCM(K_G, VI_w, K_t, AAD_w)   32 + 16 = 48 bytes
+//
+// Los valores se cifran igual que en una tarjeta personal: solo cambia quién
+// envuelve K_t. Al abrir, unwrapKey devuelve directamente una K_t no
+// exportable, así que en el navegador del miembro nunca hay bytes de K_t.
+//
 // Solo usa globalThis.crypto (Web Crypto), disponible en el navegador y en
 // Node 20+, de modo que la semilla, los scripts y los tests pueden importarlo.
 
@@ -33,6 +44,8 @@ const TAG_LENGTH = 128;
 export const FIELD_LENGTHS = { number: 19, expiry: 7, cvv: 4 };
 export const FIELDS = Object.keys(FIELD_LENGTHS);
 export const WRAPPED_KEY_LENGTH = 256; // RSA de 2048 bits
+export const GROUP_WRAPPED_KEY_LENGTH = KEY_LENGTH + TAG_LENGTH / 8; // 48
+export const WRAPPED_KEY_IV_LENGTH = IV_LENGTH;
 
 export const TARJETA_CIFRADA_ERROR = 'No se ha podido descifrar la tarjeta.';
 
@@ -134,13 +147,7 @@ export async function abrirClaveTarjeta(k_U, wrappedKey) {
   }
 }
 
-/**
- * Abre K_t con k_U y descifra los tres valores. Devuelve
- * { id, number, expiry, cvv } en claro. Lanza TarjetaCifradaError ante
- * cualquier fallo, sin distinguir la causa ni devolver datos parciales.
- */
-export async function descifrarTarjeta(k_U, { id, wrappedKey, ...values }) {
-  const K_t = await abrirClaveTarjeta(k_U, wrappedKey);
+async function descifrarValores(K_t, id, values) {
   const card = { id };
   try {
     for (const field of FIELDS) card[field] = await descifrarValor(K_t, id, field, values[field]);
@@ -148,4 +155,84 @@ export async function descifrarTarjeta(k_U, { id, wrappedKey, ...values }) {
     throw new TarjetaCifradaError();
   }
   return card;
+}
+
+/**
+ * Abre K_t con k_U y descifra los tres valores. Devuelve
+ * { id, number, expiry, cvv } en claro. Lanza TarjetaCifradaError ante
+ * cualquier fallo, sin distinguir la causa ni devolver datos parciales.
+ */
+export async function descifrarTarjeta(k_U, { id, wrappedKey, ...values }) {
+  const K_t = await abrirClaveTarjeta(k_U, wrappedKey);
+  return descifrarValores(K_t, id, values);
+}
+
+// ---------------------------------------------------------------------------
+// Tarjetas de grupo (paso 14)
+
+const esVersion = (v) => Number.isSafeInteger(v) && v >= 1;
+
+/** AAD_w: bytes UTF-8 de "tarjeta:<id en minúsculas>:v<v>". */
+export function aadEnvolturaGrupo(id, keyVersion) {
+  if (!esVersion(keyVersion)) throw new TypeError('Versión de clave no válida');
+  return encoder.encode(`tarjeta:${String(id).toLowerCase()}:v${keyVersion}`);
+}
+
+function algoritmoEnvoltura(id, keyVersion, iv) {
+  return { name: 'AES-GCM', iv, additionalData: aadEnvolturaGrupo(id, keyVersion), tagLength: TAG_LENGTH };
+}
+
+/**
+ * Cifra una tarjeta nueva de un grupo: genera K_t, cifra number, expiry y cvv
+ * como una tarjeta personal y envuelve K_t con K_G. Devuelve, en base64,
+ * { id, number, expiry, cvv, wrappedKey, wrappedKeyIv, keyVersion }.
+ *
+ * wrapKey exige una clave exportable: se importa una copia solo para eso y se
+ * suelta en seguida. Los valores se cifran con la copia no exportable.
+ */
+export async function cifrarTarjetaGrupo(K_G, keyVersion, { id, number, expiry, cvv }) {
+  // La versión se comprueba antes de generar K_t: con una versión no válida
+  // no se genera ni se cifra nada (revisión del paso 14, H2).
+  aadEnvolturaGrupo(id, keyVersion);
+  const raw = globalThis.crypto.getRandomValues(new Uint8Array(KEY_LENGTH));
+  try {
+    const K_t = await importarClaveTarjeta(raw);
+    const values = await cifrarValores(K_t, id, { number, expiry, cvv });
+    const iv = globalThis.crypto.getRandomValues(new Uint8Array(IV_LENGTH));
+    const exportable = await subtle.importKey('raw', raw, 'AES-GCM', true, ['encrypt']);
+    const wrapped = await subtle.wrapKey('raw', exportable, K_G, algoritmoEnvoltura(id, keyVersion, iv));
+    return { id, ...values, wrappedKey: toBase64(wrapped), wrappedKeyIv: toBase64(iv), keyVersion };
+  } finally {
+    raw.fill(0);
+  }
+}
+
+/**
+ * K_t = D_K_G(w_t,G) con el AAD de esta tarjeta y versión. Devuelve la
+ * CryptoKey AES-GCM no exportable, con usos encrypt y decrypt. Lanza
+ * TarjetaCifradaError si no se abre (otra K_G, otro id, otra versión o bytes
+ * cambiados), sin distinguir la causa.
+ */
+export async function abrirClaveTarjetaGrupo(K_G, { id, wrappedKey, wrappedKeyIv, keyVersion }) {
+  try {
+    const wrapped = fromBase64(wrappedKey);
+    const iv = fromBase64(wrappedKeyIv);
+    if (wrapped.length !== GROUP_WRAPPED_KEY_LENGTH || iv.length !== IV_LENGTH) throw new TarjetaCifradaError();
+    return await subtle.unwrapKey(
+      'raw', wrapped, K_G, algoritmoEnvoltura(id, keyVersion, iv),
+      'AES-GCM', false, ['encrypt', 'decrypt'],
+    );
+  } catch {
+    throw new TarjetaCifradaError();
+  }
+}
+
+/**
+ * Abre K_t con K_G y descifra los tres valores de una tarjeta grupal.
+ * Devuelve { id, number, expiry, cvv } en claro o lanza TarjetaCifradaError.
+ */
+export async function descifrarTarjetaGrupo(K_G, card) {
+  const K_t = await abrirClaveTarjetaGrupo(K_G, card);
+  const { number, expiry, cvv } = card;
+  return descifrarValores(K_t, card.id, { number, expiry, cvv });
 }

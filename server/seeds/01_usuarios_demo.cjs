@@ -10,13 +10,20 @@
 // Las claves públicas se certifican (paso 11) con la clave de firma del
 // servidor de SERVER_SIGNING_KEY_FILE o server/keys/firma-privada.pem: sin
 // ella la semilla falla y dice cómo generarla.
+// El grupo de demostración (paso 14) lo crea el administrador con el empleado
+// como miembro: se genera K_G y se envuelve para los dos (paso 13), se abre
+// con la clave privada del administrador, como haría su navegador, y con ella
+// se envuelve la K_t de una tarjeta grupal. El empleado la abre tras el login.
 
 const { randomUUID } = require('node:crypto');
 
 exports.seed = async function(knex) {
 	// Módulos ESM; los del cliente solo usan Web Crypto, disponible en Node 20+.
-	const { derivarClaves, generarClavesUsuario, importarClavePublica } = await import('../../client/src/security/claves-usuario.js');
-	const { cifrarTarjeta } = await import('../../client/src/security/tarjetas-cifradas.js');
+	const {
+		abrirClavePrivada, derivarClaves, generarClavesUsuario, importarClavePublica,
+	} = await import('../../client/src/security/claves-usuario.js');
+	const { cifrarTarjeta, cifrarTarjetaGrupo } = await import('../../client/src/security/tarjetas-cifradas.js');
+	const { abrirClaveGrupo, generarClaveGrupo } = await import('../../client/src/security/claves-grupo.js');
 	const { createLoginKeyService } = await import('../src/infrastructure/security/login-key-service.js');
 	const { loadConfig } = await import('../src/config.js');
 	const { loadSigningService } = await import('../src/infrastructure/security/signing-service.js');
@@ -35,18 +42,20 @@ exports.seed = async function(knex) {
 		return { loginKeySalt, loginKeyHash, ...(await generarClavesUsuario(password)) };
 	}
 
-	// Orden inverso a las claves foráneas.
-	await knex('USER_CARD').del();
+	// Orden inverso a las claves foráneas: CARD arrastra USER_CARD y
+	// GROUP_CARD, y USER_GROUP arrastra GROUP_MEMBER.
 	await knex('CARD').del();
+	await knex('USER_GROUP').del();
 	await knex('USER').del();
 
 	const employeeCredentials = await credentials('demo1234');
 	const [employee] = await knex('USER').insert([
 		{ name: 'Empleado de prueba', email: 'empleado@empresa.com', isAdmin: false, ...employeeCredentials },
 	]).returning('id');
-	await knex('USER').insert([
-		{ name: 'Administrador de prueba', email: 'admin@empresa.com', isAdmin: true, ...(await credentials('admin1234')) },
-	]);
+	const adminCredentials = await credentials('admin1234');
+	const [admin] = await knex('USER').insert([
+		{ name: 'Administrador de prueba', email: 'admin@empresa.com', isAdmin: true, ...adminCredentials },
+	]).returning('id');
 
 	// σ_U = Sig_kS(M_U) de cada usuario, con el id ya asignado.
 	for (const user of await knex('USER').select('id', 'email', 'publicKey')) {
@@ -56,7 +65,40 @@ exports.seed = async function(knex) {
 	// Número de prueba de Visa: supera Luhn y no corresponde a ninguna tarjeta real.
 	const K_U = await importarClavePublica(employeeCredentials.publicKey);
 	const card = await cifrarTarjeta(K_U, { id: randomUUID(), number: '4111111111111111', expiry: '12/2030', cvv: '123' });
-	await knex('CARD').insert({
+	await knex('CARD').insert(cardColumns(card));
+	await knex('USER_CARD').insert({ userId: employee.id, cardId: card.id, isOwner: true, wrappedKey: card.wrappedKey });
+
+	// Grupo de demostración con K_G (versión 1) envuelta para sus dos miembros.
+	const keyVersion = 1;
+	const wrapped = await generarClaveGrupo([
+		{ id: admin.id, K_U: await importarClavePublica(adminCredentials.publicKey) },
+		{ id: employee.id, K_U },
+	], keyVersion);
+	const [group] = await knex('USER_GROUP').insert({ name: 'Viajes de empresa', createdBy: admin.id, keyVersion }).returning('id');
+	await knex('GROUP_MEMBER').insert(wrapped.map(({ id, wrappedKey }) => ({
+		groupId: group.id, userId: id, wrappedGroupKey: wrappedKey, keyVersion,
+	})));
+
+	// Tarjeta grupal: K_G se abre con la clave privada del administrador, como
+	// en su navegador. Número de prueba de Mastercard, que supera Luhn.
+	const k_admin = await abrirClavePrivada('admin1234', adminCredentials);
+	const K_G = await abrirClaveGrupo(k_admin, { wrappedKey: wrapped[0].wrappedKey, keyVersion });
+	const groupCard = await cifrarTarjetaGrupo(K_G, keyVersion, {
+		id: randomUUID(), number: '5555555555554444', expiry: '06/2029', cvv: '321',
+	});
+	await knex('CARD').insert(cardColumns(groupCard));
+	await knex('GROUP_CARD').insert({
+		cardId: groupCard.id,
+		groupId: group.id,
+		wrappedKey: groupCard.wrappedKey,
+		wrappedKeyIv: groupCard.wrappedKeyIv,
+		keyVersion,
+	});
+};
+
+// Fila de CARD con los valores cifrados de `card`.
+function cardColumns(card) {
+	return {
 		id: card.id,
 		numberIv: card.number.iv,
 		numberCiphertext: card.number.ciphertext,
@@ -64,6 +106,5 @@ exports.seed = async function(knex) {
 		expiryCiphertext: card.expiry.ciphertext,
 		cvvIv: card.cvv.iv,
 		cvvCiphertext: card.cvv.ciphertext,
-	});
-	await knex('USER_CARD').insert({ userId: employee.id, cardId: card.id, isOwner: true, wrappedKey: card.wrappedKey });
-};
+	};
+}

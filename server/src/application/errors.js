@@ -106,3 +106,12 @@ export class UserInGroupError extends Error {
     this.name = 'UserInGroupError';
   }
 }
+
+// Alta de una tarjeta de grupo envuelta con una versión de K_G que ya no es
+// la del grupo (paso 14; la versión cambia al rotar, paso 16).
+export class GroupKeyVersionError extends Error {
+  constructor() {
+    super('La clave del grupo ha cambiado');
+    this.name = 'GroupKeyVersionError';
+  }
+}

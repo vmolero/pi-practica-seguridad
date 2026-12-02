@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { createRequire } from 'node:module';
-import { createTestDatabase, TEST_SIGNING_PUBLIC_KEY_PEM } from './helpers.js';
+import { createTestDatabase, removeDemoGroup, TEST_SIGNING_PUBLIC_KEY_PEM } from './helpers.js';
 
 const require = createRequire(import.meta.url);
 const { PENDING_GROUPS_MESSAGE } = require('../migrations/20261125120000_add_group_member_keys.cjs');
@@ -15,6 +15,7 @@ const MIGRATION = {
   certificate: '20261124180000_add_public_key_certificate.cjs',
   groups: '20261125090000_create_group_tables.cjs',
   groupKeys: '20261125120000_add_group_member_keys.cjs',
+  groupCards: '20261202120000_create_group_card_table.cjs',
 };
 
 async function userColumns(knex) {
@@ -309,6 +310,8 @@ describe('migración de las claves de grupo (paso 13)', () => {
 
   before(async () => {
     database = await createTestDatabase();
+    // Sin el grupo de demostración: aquí se cuentan los grupos que quedan.
+    await removeDemoGroup(database.knex);
     admin = await database.knex('USER').where({ email: 'admin@empresa.com' }).first();
     employee = await database.knex('USER').where({ email: 'empleado@empresa.com' }).first();
   });
@@ -367,5 +370,79 @@ describe('migración de las claves de grupo (paso 13)', () => {
     await knex('USER_GROUP').del();
     await knex.migrate.latest();
     assert.ok((await appliedMigrations(knex)).includes(MIGRATION.groupKeys));
+  });
+});
+
+describe('migración de las tarjetas de grupo (paso 14)', () => {
+  let database;
+  let knex;
+  let group;
+
+  before(async () => {
+    database = await createTestDatabase();
+    knex = database.knex;
+    group = await knex('USER_GROUP').first();
+  });
+
+  after(() => database.cleanup());
+
+  const VALUES = {
+    numberIv: 'a', numberCiphertext: 'b', expiryIv: 'c', expiryCiphertext: 'd', cvvIv: 'e', cvvCiphertext: 'f',
+  };
+  const WRAP = { wrappedKey: 'w', wrappedKeyIv: 'v', keyVersion: 1 };
+  async function newGroupCard(id) {
+    await knex('CARD').insert({ id, ...VALUES });
+    await knex('GROUP_CARD').insert({ cardId: id, groupId: group.id, ...WRAP });
+  }
+
+  it('GROUP_CARD exige todas sus columnas y tiene el índice por grupo', async () => {
+    const columns = await knex('GROUP_CARD').columnInfo();
+    assert.deepEqual(Object.keys(columns).sort(), ['cardId', 'createdAt', 'groupId', 'keyVersion', 'wrappedKey', 'wrappedKeyIv']);
+    await knex('CARD').insert({ id: 'nn', ...VALUES });
+    for (const missing of ['groupId', 'wrappedKey', 'wrappedKeyIv', 'keyVersion']) {
+      const row = { cardId: 'nn', groupId: group.id, ...WRAP };
+      delete row[missing];
+      await assert.rejects(knex('GROUP_CARD').insert(row), /NOT NULL/, missing);
+    }
+    await knex('CARD').where({ id: 'nn' }).del();
+    const indexes = (await knex.raw("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'GROUP_CARD'")).map((index) => index.name);
+    assert.ok(indexes.includes('group_card_group_id'));
+  });
+
+  it('cardId es clave primaria y referencia a CARD y a un grupo existentes', async () => {
+    await newGroupCard('pk');
+    await assert.rejects(knex('GROUP_CARD').insert({ cardId: 'pk', groupId: group.id, ...WRAP }), /UNIQUE|PRIMARY/);
+    await assert.rejects(knex('GROUP_CARD').insert({ cardId: 'no-existe', groupId: group.id, ...WRAP }), /FOREIGN KEY/);
+    await knex('CARD').insert({ id: 'sin-grupo', ...VALUES });
+    await assert.rejects(knex('GROUP_CARD').insert({ cardId: 'sin-grupo', groupId: 99999, ...WRAP }), /FOREIGN KEY/);
+    await knex('CARD').whereIn('id', ['pk', 'sin-grupo']).del();
+  });
+
+  it('CASCADE: borrar la tarjeta borra su fila; borrar el grupo borra sus filas pero no las de CARD', async () => {
+    await newGroupCard('c1');
+    await knex('CARD').where({ id: 'c1' }).del();
+    assert.equal(await knex('GROUP_CARD').where({ cardId: 'c1' }).first(), undefined);
+
+    const [{ id: groupId }] = await knex('USER_GROUP').insert({ name: 'Temporal', createdBy: group.createdBy }).returning('id');
+    await knex('CARD').insert({ id: 'c2', ...VALUES });
+    await knex('GROUP_CARD').insert({ cardId: 'c2', groupId, ...WRAP });
+    await knex('USER_GROUP').where({ id: groupId }).del();
+    assert.equal(await knex('GROUP_CARD').where({ cardId: 'c2' }).first(), undefined);
+    assert.ok(await knex('CARD').where({ id: 'c2' }).first()); // por eso lo borra el repositorio
+    await knex('CARD').where({ id: 'c2' }).del();
+  });
+
+  it('el rollback borra las tarjetas grupales de CARD y la tabla, sin tocar las personales', async () => {
+    const personal = await knex('USER_CARD').select('cardId');
+    const groupCards = (await knex('GROUP_CARD').select('cardId')).map((row) => row.cardId);
+    assert.ok(groupCards.length >= 1); // la de la semilla
+    await rollbackThrough(knex, MIGRATION.groupCards);
+    assert.equal(await knex.schema.hasTable('GROUP_CARD'), false);
+    assert.deepEqual(await knex('CARD').whereIn('id', groupCards), []);
+    assert.equal((await knex('CARD').whereIn('id', personal.map((row) => row.cardId))).length, personal.length);
+    assert.ok(await knex('USER_GROUP').where({ id: group.id }).first());
+    await knex.migrate.latest();
+    assert.ok(await knex.schema.hasTable('GROUP_CARD'));
+    assert.deepEqual(await knex('GROUP_CARD'), []);
   });
 });

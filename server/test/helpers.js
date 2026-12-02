@@ -87,3 +87,13 @@ export async function employeeKeys(knex) {
   const row = await knex('USER').where({ email: 'empleado@empresa.com' }).first();
   return { publicKey: row.publicKey, encryptedPrivateKey: row.encryptedPrivateKey, privateKeyIv: row.privateKeyIv };
 }
+
+/**
+ * Borra el grupo de demostración de la semilla (paso 14) con su tarjeta. Lo
+ * usan los tests que necesitan usuarios sin grupos (borrar un usuario que es
+ * miembro de un grupo responde 409) o una base de datos sin grupos.
+ */
+export async function removeDemoGroup(knex) {
+  await knex('CARD').whereIn('id', knex('GROUP_CARD').select('cardId')).del();
+  await knex('USER_GROUP').del();
+}

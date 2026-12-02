@@ -91,7 +91,7 @@ export default function SessionView({ user, onLogout, onSessionExpired }) {
         </button>
       </section>
 
-      <CardDashboard onSessionExpired={onSessionExpired} />
+      <CardDashboard user={currentUser} onSessionExpired={onSessionExpired} />
 
       <MyGroups onSessionExpired={onSessionExpired} />
 

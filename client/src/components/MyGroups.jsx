@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import { listMyGroups } from '../api/groups.js';
 import { SessionExpiredError } from '../api/http.js';
-import { abrirClavesDeGrupos } from '../api/group-keys.js';
+import { cargarClavesDeGrupos } from '../api/group-keys.js';
 
 export const KEY_OPEN = 'Clave del grupo abierta';
 export const KEY_FAILED = 'No se ha podido abrir la clave de este grupo';
@@ -20,9 +19,9 @@ export default function MyGroups({ onSessionExpired }) {
 
   useEffect(() => {
     let active = true;
-    listMyGroups()
-      .then(async (loaded) => {
-        const estado = await abrirClavesDeGrupos(loaded);
+    // Misma carga que «Mis tarjetas» (paso 14): una vez por sesión.
+    cargarClavesDeGrupos()
+      .then(({ groups: loaded, estado }) => {
         if (!active) return;
         setGroups(loaded);
         setKeyState(estado);

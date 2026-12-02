@@ -142,10 +142,11 @@ GROUP_CARD
    `GROUP_CARD.groupId = :groupId` **y** `USER_GROUP.createdBy = userId`, como
    las escrituras personales filtran por propietario.
 4. En las rutas personales, `card-service.findOwned` consulta, cuando no hay
-   relación en `USER_CARD`, si la tarjeta es de un grupo del usuario. Si lo
+   relación en `USER_CARD`, si la tarjeta es de un grupo del usuario
+   (`group-card-repository.isVisibleTo`). Si lo
    es, responde `403`; si no, `404`.
 
-La lectura (`listGroupCardsForMember`) parte siempre del usuario y pasa por
+La lectura (`group-card-repository.listForMember`) parte siempre del usuario y pasa por
 `GROUP_MEMBER`, como la personal pasa por `USER_CARD`.
 
 ### D6. Claves de grupo compartidas en la sesión

@@ -2,6 +2,7 @@ import express, { Router } from 'express';
 import {
   GroupNotFoundError, InvalidGroupError, InvalidGroupKeysError, InvalidGroupMembersError,
 } from '../../application/errors.js';
+import { createAdminGroupCardsRouter } from './admin-group-cards-router.js';
 import { parseCreateGroupRequest, parseGroupId } from './group-request.js';
 
 export const INVALID_GROUP_REQUEST = 'Datos de grupo no válidos';
@@ -12,8 +13,12 @@ export const INVALID_GROUP_REQUEST = 'Datos de grupo no válidos';
  * administrador solo ve y borra los grupos que ha creado: el usuario sale
  * siempre del token (request.user), nunca de la petición.
  */
-export function createAdminGroupsRouter({ groupService }) {
+export function createAdminGroupsRouter({ groupService, groupCardService }) {
   const router = Router();
+
+  // Tarjetas del grupo (paso 14): antes de express.json, con sus propios
+  // mensajes de error.
+  router.use('/:groupId/cards', createAdminGroupCardsRouter({ groupCardService }));
 
   router.use(express.json());
 

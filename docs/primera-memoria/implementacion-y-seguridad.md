@@ -1587,8 +1587,8 @@ revisión criptográfica en
   navegador la abre con `k_U` al iniciar sesión y guarda `K_G` en memoria.
 - **Cambio incompatible:** el alta pasa de `{ name, memberIds }` a
   `{ name, members: [{ id, wrappedKey }] }`, con el creador incluido.
-- `K_G` todavía no cifra nada. La usarán las tarjetas del grupo (paso 14) y
-  el contrato (paso 15).
+- `K_G` todavía no cifra nada en este paso. La usan las tarjetas del grupo
+  (paso 14) y la usará el contrato (paso 15).
 
 ### Notación
 
@@ -1712,6 +1712,160 @@ datos en una migración sin avisar es peor que pedir un paso manual.
 - **Borrar `K_G` de la memoria** con `fill(0)` es un esfuerzo razonable, no
   una garantía: el motor de JavaScript puede haber copiado los bytes.
 
+## Tarjetas de grupo (paso 14)
+
+Cuarto paso del [roadmap de tarjetas de grupo](../roadmap-tarjetas-grupo.md).
+Diagramas en
+[diagrama-secuencia-tarjeta-grupo.md](../diagrama-secuencia-tarjeta-grupo.md);
+código comentado en
+[codigo-explicado/paso-14-tarjetas-grupo.md](../codigo-explicado/paso-14-tarjetas-grupo.md);
+revisión criptográfica en
+[revisiones/paso-14-revision-criptografica.md](../revisiones/paso-14-revision-criptografica.md).
+
+### Qué añade
+
+- **Tarjetas de grupo.** El administrador que creó un grupo puede guardar en
+  él una tarjeta. Se cifra igual que una personal (paso 10), pero su clave
+  `K_t` se envuelve con la clave de grupo `K_G` (paso 13) y no con la clave
+  pública de un usuario.
+- Todos los miembros la ven en «Mis tarjetas», con la etiqueta «Grupo:
+  <nombre>», y la descifran en su navegador. Solo el creador del grupo la
+  modifica o la borra.
+- Tabla nueva `GROUP_CARD` (grupo, `w_t,G`, su VI y la versión de `K_G`). Los
+  valores cifrados siguen en `CARD`.
+- Rutas nuevas `POST`, `PATCH` y `DELETE /api/private/admin/groups/:groupId/cards`;
+  `GET /api/private/cards` añade `groupCards`.
+- **Vista en claro.** «Ver datos» muestra el número completo, la caducidad y
+  el CVV de una tarjeta (personal o de grupo) durante 30 segundos.
+- La semilla crea el grupo «Viajes de empresa» (administrador y empleado) con
+  una tarjeta grupal de prueba.
+
+### Notación
+
+```
+K_t     ← {0,1}^256                                 clave de la tarjeta (paso 10)
+c_x     = AES-256-GCM(K_t, VI_x, m_x, "<id>:<campo>")   valores, sin cambios
+VI_w    ← {0,1}^96                                  VI de la envoltura
+AAD_w   = UTF-8("tarjeta:" ‖ id ‖ ":v" ‖ v)          v = keyVersion de K_G
+w_t,G   = AES-256-GCM(K_G, VI_w, K_t, AAD_w)        K_t envuelta con K_G: 32 + 16 = 48 bytes
+K_t     = AES-256-GCM⁻¹(K_G, VI_w, w_t,G, AAD_w)    en el navegador de cada miembro
+```
+
+### Flujo
+
+1. **Alta.** El administrador elige «Guardar en: <grupo>». Su navegador
+   valida la tarjeta, genera `id` y `K_t`, cifra los tres valores como en el
+   paso 10, genera `VI_w` y calcula `w_t,G` con `K_G`. Sobrescribe los bytes
+   de `K_t` y envía `{ id, number, expiry, cvv, wrappedKey, wrappedKeyIv,
+   keyVersion }`.
+2. **Servidor.** Comprueba el token, el rol y la forma exacta del cuerpo
+   (tamaños, UUID, versión entera, sin campos de más). En una transacción,
+   comprueba que el grupo es de quien escribe y que `keyVersion` es la
+   actual, e inserta en `CARD` y `GROUP_CARD`. Si algo falla, no guarda nada
+   (`404` grupo ajeno, `409` versión o id repetido).
+3. **Lectura.** Cada miembro recibe en `groupCards` las tarjetas de sus
+   grupos. Su navegador abre `K_G` (una vez por sesión, compartida entre «Mis
+   grupos» y «Mis tarjetas»), abre `K_t` con `unwrapKey` como clave no
+   exportable y descifra el resumen (•••• últimos 4 y caducidad).
+4. **Escritura de un miembro.** No ve «Editar» ni «Eliminar». Si lo intenta
+   por la API, la ruta personal responde `403` y la de administración `403`
+   (empleado) o `404` (otro administrador).
+5. **Vista en claro.** «Ver datos» descifra en ese momento y muestra los datos
+   de una sola tarjeta. Se ocultan a los 30 segundos, con «Ocultar», al
+   editar, eliminar o ver otra, al ocultar la pestaña y al cerrar sesión.
+6. **Borrado del grupo.** Borra sus tarjetas de `CARD` y `GROUP_CARD` en la
+   misma transacción.
+
+### Justificación de los algoritmos
+
+- **`K_t` por tarjeta envuelta con `K_G`** (decisión D1 del roadmap). Un alta
+  cuesta un cifrado AES, no un cifrado RSA por miembro. Cifrar los valores
+  directamente con `K_G` obligaría a recifrar todas las tarjetas al rotar
+  `K_G` (paso 16) y haría que `K_G` cifrase datos además de claves.
+- **AES-256-GCM para la envoltura.** Es el uso que el paso 13 dejó a `K_G`
+  (`wrapKey`/`unwrapKey`). Es cifrado autenticado: una envoltura cambiada no
+  se abre. Se descarta AES-KW (RFC 3394), el algoritmo clásico para envolver
+  claves, porque es determinista y **no admite datos asociados**: no podría
+  atar la envoltura a su tarjeta ni a la versión.
+- **VI aleatorio de 96 bits.** `K_G` cifra envolturas en navegadores
+  distintos, sin contador compartido; un VI repetido con GCM rompe la
+  confidencialidad y la integridad. Con VI aleatorios el riesgo es
+  despreciable por debajo de 2³² envolturas por clave (NIST SP 800-38D), y
+  un grupo hará unos pocos miles.
+- **AAD `tarjeta:<id>:v<v>`.** El id impide que el servidor mueva una
+  envoltura a otra tarjeta; la versión, que presente una envoltura de una
+  `K_G` anterior tras la rotación; el prefijo separa este uso del del
+  contrato (paso 15).
+- **`K_t` no exportable en el miembro.** `unwrapKey` la crea directamente
+  como `CryptoKey` no exportable. Solo el navegador del creador tiene los
+  bytes de `K_t`, un momento, al crearla: `wrapKey` exige una copia
+  exportable, que solo sirve para envolver, y los bytes se sobrescriben en un
+  `finally`.
+
+### Quién conoce cada dato
+
+| Dato | Creador del grupo | Miembro | Servidor y base de datos |
+|---|---|---|---|
+| Número, caducidad, CVV | Sí | Sí, al descifrar | **No** (solo `c_x`) |
+| `K_t` | Bytes un momento al crear; después `CryptoKey` no exportable | `CryptoKey` no exportable | **No** (solo `w_t,G`) |
+| `K_G` | Sí, en memoria | Sí, en memoria | **No** |
+| `w_t,G`, `VI_w`, `keyVersion` | Los calcula | Los recibe | Los guarda |
+| A qué grupo pertenece la tarjeta | Sí | Sí | Sí, en claro (lo necesita para autorizar) |
+
+### Vista en claro
+
+- Los datos completos solo existen en el estado de React mientras se ven, y
+  de una tarjeta a la vez. `revealCard` descifra en el momento; el listado
+  sigue guardando solo los valores cifrados y el resumen.
+- **30 segundos**: tiempo para teclear 16 dígitos y un CVV, y poco para una
+  pantalla desatendida.
+- **Sin rastro**: ni consola, ni `localStorage`/`sessionStorage`, ni URL, ni
+  portapapeles (no hay botón de copiar, porque otras aplicaciones lo leen).
+- Un contador de peticiones descarta los descifrados que terminan después de
+  «Ocultar» o de pedir otra tarjeta. Lo encontró la autorrevisión.
+
+### Pruebas
+
+- **Cliente:** 108 tests en verde.
+  - `tarjetas-cifradas.test.js` (12 nuevos): tamaños, AAD exacto, versión
+    no válida sin generar nada, dos
+    miembros descifran lo mismo, `K_t` no exportable, fallo con otro id,
+    otra versión, otra `K_G`, un byte cambiado en la envoltura, su VI o un
+    valor, tamaños incorrectos, una `w_U` del paso 10, y bytes de `K_t`
+    borrados también si falla `wrapKey`.
+  - `api/cards.test.js` (nuevo), `group-keys.test.js` y `session.test.js`:
+    descifrado del listado, tarjetas dañadas sin `K_G`, alta sin datos en
+    claro, carga de `K_G` única por sesión y descartada al cerrar.
+- **Servidor:** 386 tests en verde. Validación (`group-card-request.test.js`),
+  servicio y repositorio con creador, versión y transacción, migración, y 25
+  escenarios HTTP en `group-cards.test.js` con la `K_G` real del grupo de la
+  semilla: empleado `403`, grupo ajeno `404` aunque se sea miembro, `409` por
+  versión y por id, `400` por cada forma no válida, `403`/`404` en las rutas
+  personales y borrado del grupo con sus tarjetas.
+- **Prueba contra el servidor real** (base de datos de desarrollo migrada,
+  con copia previa): alta `201`; el empleado ve las dos tarjetas del grupo con
+  `canManage: false` y las descifra; su `PATCH` personal `403` y su `POST` de
+  administración `403`; versión forzada `409`; `CARD` y `GROUP_CARD` no
+  contienen ningún número ni fecha en claro.
+
+### Lo que este paso no protege
+
+- **Un administrador malicioso** puede cifrar datos falsos: todos los
+  miembros los descifrarán sin poder saber que son falsos. Lo resolverá la
+  firma de la fase siguiente.
+- **Un servidor malicioso** puede ocultar una tarjeta, o servir una versión
+  anterior de los valores de la misma tarjeta (no hay contador por tarjeta).
+  GCM sí impide que mezcle envolturas o valores de tarjetas distintas: el
+  resultado es «Tarjeta dañada», nunca datos cambiados.
+- **Lo que un miembro ya vio** no se puede deshacer. La rotación de `K_G`
+  (paso 16) protegerá lo que venga después; para una tarjeta ya vista, la
+  única defensa es cambiar la tarjeta en el banco.
+- **Los datos en claro en memoria**: las cadenas de JavaScript no se pueden
+  sobrescribir, y una captura de pantalla o una extensión maliciosa pueden
+  leer el DOM. Está fuera del modelo de amenazas.
+- **Borrar los bytes de `K_t`** con `fill(0)` es un esfuerzo razonable, no una
+  garantía.
+
 ## Trabajo futuro
 
 - Sustituir la firma provisional del token por la firma asimétrica del
@@ -1728,8 +1882,11 @@ datos en una migración sin avisar es peor que pedir un paso manual.
   tarjetas, o un MAC). La firma de `K_U` está hecha desde el paso 11.
 - Que el propio usuario verifique su certificado `σ_U` al iniciar sesión, y
   usar el mismo par `(K_S, k_S)` para la firma ES256 del JWT.
-- Grupos: tarjetas de grupo envueltas con `K_G` (paso 14), contrato
-  (paso 15) y altas y bajas de miembros con rotación de `K_G` (paso 16).
+- Grupos: contrato (paso 15) y altas y bajas de miembros con rotación de
+  `K_G` y reenvoltura de las `w_t,G` (paso 16). Firmar las tarjetas de grupo
+  para que un miembro pueda comprobar que los datos vienen de su
+  administrador, y un contador por tarjeta contra la reposición de valores
+  antiguos.
   Indicar en el panel qué usuarios tienen clave certificada antes de
   marcarlos. Firmar las envolturas o el alta para que un miembro pueda
   comprobar que `K_G` viene de su administrador (fase de firmas).

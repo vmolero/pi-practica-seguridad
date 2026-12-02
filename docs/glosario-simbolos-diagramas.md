@@ -125,3 +125,13 @@ salen de las anotaciones de clase.
 | `L_v` | Etiqueta (*label*) de RSA-OAEP: `"pi-tarjetas/clave-grupo/v1:v<v>"`. Entra en el relleno; si no coincide al descifrar, falla. Separa las envolturas de grupo de las de tarjeta y fija la versión | — | No aparece en los apuntes | Clave de grupo |
 | `RSA-OAEP⁻¹` | Descifrado RSA con relleno OAEP con la clave privada: `K_G = D_k_U(w_G,U)` | `DkB(c)` | T4 | Clave de grupo |
 | Envolver (*wrap*) una clave | Cifrar una clave con otra clave; `CryptoKey` con usos `wrapKey`/`unwrapKey` | — | T2, T4 | Clave de grupo |
+
+## Tarjetas de grupo (paso 14)
+
+| Símbolo en los diagramas | Término de clase | Notación de clase | Tema | Diagramas |
+|---|---|---|---|---|
+| `w_t,G` | `K_t` cifrada (envuelta) con la clave de grupo: `w_t,G = E_K_G(K_t)` con AES-256-GCM; 32 bytes cifrados + 16 de etiqueta = 48 bytes. Cualquier miembro la abre con `K_G` | `EK(m)` | T2, T3 | Tarjeta de grupo |
+| `VI_w` | Vector de inicialización (*nonce*) de 12 bytes de la envoltura, aleatorio y distinto del de cada valor | `VI` | T3 | Tarjeta de grupo |
+| `AAD_w` | Datos asociados de la envoltura: `"tarjeta:<id>:v<v>"`. No se cifran, pero entran en la etiqueta GCM: atan la envoltura a su tarjeta y a la versión de `K_G`, y el prefijo la separa de la del contrato (paso 15) | — | No aparece en los apuntes (cifrado autenticado con datos asociados, AEAD) | Tarjeta de grupo |
+| `AES-256-GCM⁻¹` / `unwrapKey` | Descifrado autenticado: si la etiqueta no cuadra (otra clave, otro AAD, bytes cambiados), falla sin devolver nada | `DK(c)` | T3 | Tarjeta de grupo |
+| Vista en claro | Mostrar el número, la caducidad y el CVV descifrados de una tarjeta durante 30 s; no es una operación criptográfica nueva | — | No es criptográfico | Tarjeta de grupo |

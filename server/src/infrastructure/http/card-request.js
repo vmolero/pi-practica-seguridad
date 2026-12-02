@@ -40,21 +40,32 @@ function parseValue(field, value) {
 }
 
 /**
+ * Comprueba el id (UUID v4) y los tres valores cifrados de un alta, personal
+ * o de grupo. Devuelve { id, number, expiry, cvv } con el id en minúsculas o
+ * null. No mira ningún otro campo.
+ */
+export function parseEncryptedCard(body) {
+  if (!isPlainObject(body)) return null;
+  if (typeof body.id !== 'string' || !UUID_V4.test(body.id)) return null;
+  const data = { id: body.id.toLowerCase() };
+  for (const field of VALUE_FIELDS) {
+    data[field] = parseValue(field, body[field]);
+    if (!data[field]) return null;
+  }
+  return data;
+}
+
+/**
  * Comprueba el cuerpo de un alta de tarjeta. Devuelve
  * { id, number, expiry, cvv, wrappedKey } con el id en minúsculas, o null si
  * no es válido.
  */
 export function parseCreateCardRequest(body) {
   if (!isPlainObject(body) || !hasOnlyFields(body, CREATE_FIELDS)) return null;
-  if (typeof body.id !== 'string' || !UUID_V4.test(body.id)) return null;
   if (!isBase64Of(body.wrappedKey, WRAPPED_KEY_LENGTH)) return null;
 
-  const data = { id: body.id.toLowerCase(), wrappedKey: body.wrappedKey };
-  for (const field of VALUE_FIELDS) {
-    data[field] = parseValue(field, body[field]);
-    if (!data[field]) return null;
-  }
-  return data;
+  const data = parseEncryptedCard(body);
+  return data && { ...data, wrappedKey: body.wrappedKey };
 }
 
 /**

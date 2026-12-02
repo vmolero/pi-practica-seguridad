@@ -158,7 +158,9 @@ describe('tarjetas del usuario', () => {
     });
 
     it('devuelve una lista vacía a un usuario sin tarjetas', async () => {
-      await expectResponse(client.request('GET', CARDS_PATH, { token: adminToken }), 200, { cards: [] });
+      const response = await client.request('GET', CARDS_PATH, { token: adminToken });
+      assert.equal(response.status, 200);
+      assert.deepEqual((await response.json()).cards, []);
     });
 
     it('da de alta una tarjeta cifrada que aparece en el listado y se descifra', async () => {

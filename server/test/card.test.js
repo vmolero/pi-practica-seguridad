@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { columnsOf, toCard, toEncryptedCard } from '../src/domain/card.js';
+import {
+  columnsOf, toCard, toEncryptedCard, toGroupCard, toGroupCardRow,
+} from '../src/domain/card.js';
 
 const ROW = {
   id: 'b6f1c2de-0000-4000-8000-000000000001',
@@ -46,5 +48,30 @@ describe('toEncryptedCard', () => {
       wrappedKey: 'w-u',
       createdAt: ROW.createdAt,
     });
+  });
+});
+
+describe('toGroupCardRow y toGroupCard (paso 14)', () => {
+  const GROUP_ROW = {
+    ...ROW, wrappedKey: 'w-g', wrappedKeyIv: 'vi-w', keyVersion: 1,
+    groupId: 7, groupName: 'Viajes', createdBy: 3, isOwner: undefined,
+  };
+
+  it('agrupa la fila con la envoltura, el grupo y el creador', () => {
+    const card = toGroupCardRow(GROUP_ROW);
+    assert.deepEqual(card.group, { id: 7, name: 'Viajes' });
+    assert.equal(card.createdBy, 3);
+    assert.deepEqual(card.number, { iv: 'iv-num', ciphertext: 'c-num' });
+    assert.equal(card.wrappedKeyIv, 'vi-w');
+  });
+
+  it('canManage solo para el administrador creador; no expone createdBy ni updatedAt', () => {
+    const card = toGroupCardRow(GROUP_ROW);
+    assert.equal(toGroupCard(card, { id: 3, isAdmin: true }).canManage, true);
+    assert.equal(toGroupCard(card, { id: 3, isAdmin: false }).canManage, false);
+    assert.equal(toGroupCard(card, { id: 4, isAdmin: true }).canManage, false);
+    assert.deepEqual(Object.keys(toGroupCard(card, { id: 3, isAdmin: true })).sort(), [
+      'canManage', 'createdAt', 'cvv', 'expiry', 'group', 'id', 'keyVersion', 'number', 'wrappedKey', 'wrappedKeyIv',
+    ]);
   });
 });

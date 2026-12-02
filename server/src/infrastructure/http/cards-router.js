@@ -16,7 +16,7 @@ export function createCardsRouter({ cardService }) {
   router.use(express.json());
 
   router.get('/', async (request, response) => {
-    response.json({ cards: await cardService.list(request.user.id) });
+    response.json(await cardService.list(request.user));
   });
 
   router.post('/', async (request, response) => {

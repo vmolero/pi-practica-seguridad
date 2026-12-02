@@ -1,9 +1,14 @@
 // Apertura de las claves de grupo K_G tras el login (paso 13): para cada
 // grupo de GET /api/private/groups, K_G = RSA-OAEP⁻¹(k_U, w_G,U, label = L_v),
 // guardada solo en la memoria de la sesión (api/session.js).
+//
+// Paso 14: «Mis tarjetas» también necesita las K_G, así que la carga se hace
+// una sola vez por sesión (cargarClavesDeGrupos) y los dos paneles esperan a
+// la misma promesa.
 
 import { abrirClaveGrupo } from '../security/claves-grupo.js';
-import { getUserKeys, setGroupKey } from './session.js';
+import { listMyGroups } from './groups.js';
+import { getGroupKeysLoad, getUserKeys, setGroupKey, setGroupKeysLoad } from './session.js';
 
 /**
  * Abre la K_G de cada grupo con la k_U de la sesión y la guarda en memoria.
@@ -29,4 +34,21 @@ export async function abrirClavesDeGrupos(groups) {
     }
   }));
   return estado;
+}
+
+/**
+ * Carga los grupos del usuario y abre sus K_G una sola vez por sesión.
+ * Devuelve la misma promesa a todos los que la piden: { groups, estado },
+ * con estado = Map groupId → true/false. clearSession() la descarta. Si la
+ * carga falla, también se descarta, para poder reintentarla.
+ */
+export function cargarClavesDeGrupos() {
+  let carga = getGroupKeysLoad();
+  if (carga) return carga;
+  carga = listMyGroups().then(async (groups) => ({ groups, estado: await abrirClavesDeGrupos(groups) }));
+  setGroupKeysLoad(carga);
+  carga.catch(() => {
+    if (getGroupKeysLoad() === carga) setGroupKeysLoad(null);
+  });
+  return carga;
 }

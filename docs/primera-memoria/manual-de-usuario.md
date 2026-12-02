@@ -288,6 +288,8 @@ quien mantiene el sistema antes de volver a intentarlo.
 Para **borrar un grupo**, pulsa **Eliminar** en su fila y después
 **Confirmar**. El grupo desaparece para ti y para todos sus miembros.
 
+Borrar un grupo borra también **sus tarjetas**, para todos los miembros.
+
 Por ahora no se pueden añadir ni quitar miembros de un grupo ya creado: borra
 el grupo y créalo de nuevo. Llegará en un paso posterior, porque exige cambiar
 la clave del grupo.
@@ -303,6 +305,24 @@ la clave del grupo.
 | *Grupo no encontrado* | El grupo ya no existe (por ejemplo, lo has borrado en otra pestaña). |
 | *No tienes permiso para gestionar grupos.* | Tu cuenta ya no es de administrador. |
 
+#### Tarjetas de un grupo
+
+En tu panel **Mis tarjetas**, el formulario *Añadir una tarjeta* tiene un
+selector **Guardar en** si has creado algún grupo. Elige **Mis tarjetas**
+para una tarjeta personal o **Grupo: <nombre>** para guardarla en ese grupo.
+
+Una tarjeta de grupo la ven **todos los miembros** del grupo, con la
+etiqueta *Grupo: <nombre>*. Tu navegador la cifra con una clave propia de la
+tarjeta, y esa clave con la clave del grupo: el servidor no puede leerla.
+Solo **tú**, que creaste el grupo, puedes **Editar** o **Eliminar** sus
+tarjetas; los demás miembros solo pueden verlas.
+
+| Mensaje | Causa |
+| --- | --- |
+| *No se ha podido abrir la clave de este grupo.* | Tu navegador no tiene la clave del grupo (no se pudo abrir al cargar). No se ha enviado nada. Cierra sesión y vuelve a entrar. |
+| *La clave del grupo ha cambiado* | La clave del grupo es más nueva que la que usaba tu navegador. Cierra sesión y vuelve a entrar. No se ha guardado nada. |
+| *Grupo no encontrado* | El grupo se ha borrado mientras tanto. |
+
 ### Pendiente
 
 * Asociar/Quitar tarjeta de empresa a empleados
@@ -312,14 +332,15 @@ la clave del grupo.
 
 Tras iniciar sesión, cualquier usuario ve el panel **Tu cartera — Mis
 tarjetas**, donde guarda y gestiona sus tarjetas. Nadie más puede verlas, ni
-siquiera un gestor.
+siquiera un gestor. En el mismo panel aparecen también las **tarjetas de tus
+grupos** (ver más abajo).
 
 ### Ver tus tarjetas
 
 Cada tarjeta aparece con el número **enmascarado**, del que solo se ven los
 cuatro últimos dígitos (por ejemplo, `•••• 1111`), y su caducidad en la forma
-*Caduca MM/AA*. El número completo y el CVV no se vuelven a mostrar nunca
-después de guardarlos. Si todavía no tienes ninguna, el panel indica
+*Caduca MM/AA*. El número completo y el CVV solo se muestran si pulsas
+**Ver datos** (ver más abajo). Si todavía no tienes ninguna, el panel indica
 *Todavía no has guardado ninguna tarjeta.*
 
 Los datos de tus tarjetas **se cifran en tu navegador antes de enviarse** y
@@ -333,6 +354,37 @@ sus datos guardados se han alterado o no se corresponden con tu clave. No se
 puede editar ni mostrar; solo **Eliminar**. Elimínala y vuelve a darla de
 alta. Si te ocurre con todas tus tarjetas, avisa al administrador: puede
 indicar un problema con tus claves.
+
+### Ver los datos completos de una tarjeta
+
+Pulsa **Ver datos** en una tarjeta. Tu navegador la descifra en ese momento
+y muestra el número completo, la caducidad y el CVV, con el aviso *Se
+ocultará en 30 s* y una cuenta atrás.
+
+Los datos se vuelven a ocultar:
+
+- a los **30 segundos**;
+- al pulsar **Ocultar**;
+- al pulsar **Ver datos** en otra tarjeta, **Editar** o **Eliminar**: solo se
+  ve una tarjeta a la vez;
+- al cambiar de pestaña o minimizar la ventana;
+- al cerrar sesión.
+
+No hay botón de copiar: el portapapeles lo pueden leer otras aplicaciones.
+Asegúrate de que nadie ve tu pantalla. Si aparece *No se han podido
+descifrar los datos de esta tarjeta.*, la tarjeta está dañada (ver arriba).
+
+### Tarjetas de tus grupos
+
+Si perteneces a un grupo que tiene tarjetas, aparecen en tu lista con la
+etiqueta **Grupo: <nombre>**. Puedes ver su resumen y sus datos completos con
+**Ver datos**, igual que las tuyas, pero **no** puedes modificarlas ni
+eliminarlas: solo lo puede hacer el administrador que creó el grupo, y por
+eso no ves esos botones.
+
+Tu navegador las descifra con la clave del grupo, que abre al iniciar sesión.
+Si no ha podido abrirla, las tarjetas de ese grupo aparecen como **Tarjeta
+dañada** y tus tarjetas personales se siguen viendo con normalidad.
 
 ### Añadir una tarjeta
 
@@ -404,8 +456,9 @@ Al cargar el panel, tu navegador abre con tu clave privada la **clave de
 cada grupo** y la guarda solo en memoria hasta que cierres sesión. Cada grupo
 lo indica:
 
-- **Clave del grupo abierta:** todo correcto. La usarán las tarjetas y el
-  contrato del grupo cuando estén disponibles.
+- **Clave del grupo abierta:** todo correcto. Con ella ves las tarjetas del
+  grupo en **Mis tarjetas**; la usará también el contrato cuando esté
+  disponible.
 - **No se ha podido abrir la clave de este grupo:** la clave cifrada para ti
   falta, está dañada o no se cifró con tu clave. Los demás grupos y tu sesión
   siguen funcionando. Avisa al administrador del grupo: tendrá que borrarlo y

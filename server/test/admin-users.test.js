@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import { createCardRepository } from '../src/infrastructure/database/card-repository.js';
 import {
-  encryptedTestCard, getTestUserKeys, loginKeyFor, TEST_SIGNING_PUBLIC_KEY_PEM, weakPublicKey,
+  encryptedTestCard, getTestUserKeys, loginKeyFor, TEST_SIGNING_PUBLIC_KEY_PEM, removeDemoGroup, weakPublicKey,
 } from './helpers.js';
 import { importarClaveServidor, verificarClavePublica } from '../../client/src/security/certificados.js';
 import { createClient, expectResponse } from './http-client.js';
@@ -80,6 +80,8 @@ describe('administración de usuarios: operaciones', () => {
 
   beforeEach(async () => {
     server = await startTestServer();
+    // Sin el grupo de demostración: aquí se borran usuarios de la semilla.
+    await removeDemoGroup(server.knex);
     client = createClient(server);
     adminToken = await client.adminToken();
   });

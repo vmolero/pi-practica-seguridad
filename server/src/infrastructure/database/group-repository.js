@@ -5,6 +5,7 @@
 
 import { Buffer } from 'node:buffer';
 import { createPublicKey } from 'node:crypto';
+import { deleteCardsOfCreatedGroup } from './group-card-repository.js';
 
 const GROUP_COLUMNS = ['USER_GROUP.id', 'USER_GROUP.name', 'USER_GROUP.createdBy', 'USER_GROUP.keyVersion', 'USER_GROUP.createdAt'];
 const INITIAL_KEY_VERSION = 1;
@@ -139,12 +140,16 @@ export function createGroupRepository(knex) {
     },
 
     /**
-     * Borra el grupo `groupId` solo si lo creó `userId` (la cascada borra sus
-     * miembros). Devuelve true si lo ha borrado: false tanto si no existe como
-     * si es de otro, sin distinguir.
+     * Borra el grupo `groupId` solo si lo creó `userId`, con sus tarjetas
+     * (paso 14), en una transacción: la cascada de USER_GROUP borra sus
+     * miembros y sus filas de GROUP_CARD, pero no las de CARD. Devuelve true
+     * si lo ha borrado: false tanto si no existe como si es de otro.
      */
     async removeCreatedBy(groupId, userId) {
-      return (await knex('USER_GROUP').where({ id: groupId, createdBy: userId }).del()) > 0;
+      return knex.transaction(async (trx) => {
+        await deleteCardsOfCreatedGroup(trx, groupId, userId);
+        return (await trx('USER_GROUP').where({ id: groupId, createdBy: userId }).del()) > 0;
+      });
     },
 
     /** true si `userId` pertenece a algún grupo. */
