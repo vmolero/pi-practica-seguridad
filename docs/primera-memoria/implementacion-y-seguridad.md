@@ -1227,7 +1227,9 @@ si el CVV es de 4 (Amex), y el servidor puede exigir tamaños exactos.
 2. `cards.js` genera `id` con `crypto.randomUUID()` y llama a
    `cifrarTarjeta(K_U, { id, number, expiry, cvv })`:
    - `K_t ←` 32 bytes aleatorios, importados como `CryptoKey` AES-GCM **no
-     exportable**; los bytes en crudo se ponen a cero en cuanto está importada.
+     exportable**. Los bytes en crudo se ponen a cero en cuanto se han
+     envuelto para `K_U`, también si algo falla; los valores en claro, en
+     cuanto se han cifrado o descifrado.
    - Para cada valor, `VI_x ←` 12 bytes aleatorios y
      `c_x = E_K_t(m_x)` con `AAD_x = "<id>:<campo>"`.
    - `w_U = E_K_U(K_t)` con `subtle.encrypt` y RSA-OAEP sobre los 32 bytes en
@@ -1313,8 +1315,8 @@ la misma tarjeta son distintos y que cualquier manipulación falla.
   haber CSP.
 - **`c_kU` y `K_U` no tienen integridad ni firma** (paso 9). Un servidor que
   sustituya el par de claves de un usuario leería las tarjetas que ese usuario
-  cifrase desde entonces; las anteriores seguirían cerradas. La defensa es
-  firmar `K_U`.
+  cifrase desde entonces; las anteriores seguirían cerradas. La firma de `K_U`
+  llegó en el paso 11; `c_kU` sigue sin integridad.
 - **Se sigue guardando el CVV**, cifrado, porque lo exige la práctica (paso
   4). Cifrado o no, PCI DSS lo prohíbe.
 - **Nada de esto se comparte todavía.** `w_U` solo existe para el
@@ -1322,6 +1324,18 @@ la misma tarjeta son distintos y que cualquier manipulación falla.
 - **La tarjeta no se puede recuperar si el usuario pierde `k_U`** (por
   ejemplo, si se regenera su par de claves): no hay copia de `K_t` fuera de
   `w_U`.
+- **El servidor puede devolver una versión anterior de un valor editado.**
+  Si guarda el `{ iv, ciphertext }` antiguo de un campo, su etiqueta GCM sigue
+  siendo válida, porque el AAD no cambia. No hay fuga, pero el usuario vería
+  el valor antiguo. Detectarlo exige un contador de versión firmado.
+- **`w_U` no lleva etiqueta OAEP**, a diferencia de `K_G` (paso 13). Es un
+  riesgo aceptado: la etiqueta de grupo ya impide confundir una envoltura con
+  otra, y añadirla aquí obligaría a volver a envolver todas las tarjetas.
+  Condición: todo uso nuevo de `K_U` (como `K_C` en el paso 15) lleva su
+  propia etiqueta.
+
+La revisión criptográfica de este paso, con sus hallazgos y correcciones, está
+en [revisiones/paso-10-revision-criptografica.md](../revisiones/paso-10-revision-criptografica.md).
 
 ## Certificación de claves públicas (paso 11)
 

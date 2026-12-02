@@ -131,3 +131,59 @@ describe('abrirClaveTarjeta y cifrarValores (edición)', () => {
     assert.deepEqual(card, { ...CARD, expiry: '06/2031' });
   });
 });
+
+// Revisión criptográfica del paso 10 (tarea 6.6).
+describe('revisión 6.6: borrado de bytes, tamaños e id', () => {
+  const subtle = globalThis.crypto.subtle;
+
+  it('borra el valor en claro aunque falle el cifrado (H1)', async () => {
+    const encrypted = await cifrarTarjeta(owner.publicKey, CARD);
+    const K_t = await abrirClaveTarjeta(owner.privateKey, encrypted.wrappedKey);
+    const original = subtle.encrypt;
+    let enClaro;
+    subtle.encrypt = async (algorithm, key, data) => {
+      enClaro = data;
+      throw new Error('fallo simulado');
+    };
+    try {
+      await assert.rejects(cifrarValores(K_t, ID, { cvv: '123' }));
+    } finally {
+      subtle.encrypt = original;
+    }
+    assert.equal(enClaro.length, FIELD_LENGTHS.cvv);
+    assert.ok(enClaro.every((byte) => byte === 0));
+  });
+
+  it('borra el valor descifrado aunque no mida lo esperado (H1)', async () => {
+    const encrypted = await cifrarTarjeta(owner.publicKey, CARD);
+    const original = subtle.decrypt;
+    let descifrado;
+    subtle.decrypt = async (algorithm, key, data) => {
+      const result = await original.call(subtle, algorithm, key, data);
+      if (algorithm.name !== 'AES-GCM') return result;
+      descifrado = new Uint8Array(result.slice(0, 5)); // longitud incorrecta
+      return descifrado.buffer;
+    };
+    try {
+      await rejectsAsDamaged(descifrarTarjeta(owner.privateKey, encrypted));
+    } finally {
+      subtle.decrypt = original;
+    }
+    assert.equal(descifrado.length, 5);
+    assert.ok(descifrado.every((byte) => byte === 0));
+  });
+
+  it('rechaza valores que en bytes no caben en su tamaño fijo (H2)', async () => {
+    const encrypted = await cifrarTarjeta(owner.publicKey, CARD);
+    const K_t = await abrirClaveTarjeta(owner.privateKey, encrypted.wrappedKey);
+    // 4 caracteres, pero 'é' ocupa 2 bytes en UTF-8: 5 bytes.
+    await assert.rejects(cifrarValores(K_t, ID, { cvv: '12é' + '3' }), TypeError);
+    await assert.rejects(cifrarValores(K_t, ID, { cvv: '12345' }), TypeError);
+  });
+
+  it('una tarjeta cifrada con el id en mayúsculas se descifra con el id en minúsculas que guarda el servidor (H3)', async () => {
+    const encrypted = await cifrarTarjeta(owner.publicKey, { ...CARD, id: ID.toUpperCase() });
+    const card = await descifrarTarjeta(owner.privateKey, { ...encrypted, id: ID });
+    assert.deepEqual(card, CARD);
+  });
+});

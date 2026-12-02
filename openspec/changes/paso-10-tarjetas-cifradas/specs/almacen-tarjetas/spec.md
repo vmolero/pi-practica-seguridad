@@ -25,6 +25,14 @@ ninguna columna con el número, la caducidad o el CVV en claro.
 - **WHEN** se intenta crear una tarjeta con un `id` que ya existe en `CARD`
 - **THEN** la base de datos rechaza la inserción y no cambia ninguna fila
 
+#### Scenario: CVV con ceros a la izquierda
+- **WHEN** se guarda una tarjeta cuyo CVV es `012`, cifrado en el cliente
+- **THEN** al leerla y descifrarla con la clave privada del propietario se obtiene exactamente `012`
+
+#### Scenario: Identificador generado
+- **WHEN** el cliente crea una tarjeta
+- **THEN** su `id` es un UUID versión 4 generado en el navegador antes de cifrar, y `createdAt` y `updatedAt` tienen la fecha de creación
+
 ### Requirement: Relación N:N entre usuarios y tarjetas
 La base de datos SHALL tener una tabla de unión `USER_CARD` con `userId`
 (clave foránea a `USER.id`), `cardId` (clave foránea a `CARD.id`), `isOwner`

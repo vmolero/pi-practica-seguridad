@@ -29,22 +29,20 @@ servidor únicamente envuelta. Con `k_U` el cliente SHALL poder recuperar
 ### Requirement: Cifrado autenticado de cada valor
 El cliente SHALL cifrar por separado el número, la caducidad (`MM/AAAA`) y el
 CVV con AES-256-GCM bajo `K_t`, con un vector de inicialización de 12 bytes
-aleatorio y distinto para cada valor y cada cifrado, etiqueta de 128 bits y,
-como datos asociados, la codificación UTF-8 de `<id de la tarjeta>:<nombre
-del campo>` (`number`, `expiry` o `cvv`). Antes de cifrar, el número SHALL
-rellenarse por la izquierda con espacios hasta 19 caracteres y el CVV hasta
-4, de modo que los cifrados midan siempre 35, 23 y 20 bytes
-respectivamente; al descifrar SHALL eliminarse ese relleno. El identificador
-de la tarjeta SHALL ser un UUID versión 4 generado por el cliente antes de
-cifrar.
+aleatorio y distinto para cada valor y cada cifrado, y etiqueta de 128 bits.
+Los datos asociados SHALL ser la codificación UTF-8 de `<id>:<campo>`, con el
+`id` en minúsculas, como lo guarda el servidor, y el campo `number`,
+`expiry` o `cvv`. El `id` SHALL ser un UUID versión 4 generado por el cliente
+antes de cifrar.
+
+#### Scenario: Identificador en mayúsculas
+- **WHEN** se cifra una tarjeta con el `id` en mayúsculas y se descifra con el mismo `id` en minúsculas
+- **THEN** se obtienen los valores originales
 
 #### Scenario: Ida y vuelta
 - **WHEN** se cifra una tarjeta con `K_U` y se descifra con `k_U` del mismo usuario
 - **THEN** se obtienen exactamente el número, la caducidad y el CVV originales
 
-#### Scenario: Tamaños fijos
-- **WHEN** se cifran una tarjeta de 13 dígitos con CVV de 3 y otra de 19 dígitos con CVV de 4
-- **THEN** los cifrados del número miden 35 bytes en las dos, los de la caducidad 23 y los del CVV 20
 
 #### Scenario: Valor manipulado
 - **WHEN** se altera un byte del cifrado o del vector de inicialización de un valor
@@ -57,6 +55,32 @@ cifrar.
 #### Scenario: Valor trasladado a otro campo
 - **WHEN** se copian el vector y el cifrado del CVV de una tarjeta sobre su propio campo de caducidad
 - **THEN** descifrar falla, porque los datos asociados incluyen el nombre del campo
+
+### Requirement: Tamaño fijo de los valores
+Antes de cifrar, el número SHALL rellenarse por la izquierda con espacios
+hasta 19 bytes y el CVV hasta 4; la caducidad mide siempre 7. El tamaño SHALL
+comprobarse en bytes UTF-8, no en caracteres, de modo que los cifrados midan
+siempre 35, 23 y 20 bytes. Al descifrar SHALL eliminarse el relleno.
+
+#### Scenario: Tamaños fijos
+- **WHEN** se cifran una tarjeta de 13 dígitos con CVV de 3 y otra de 19 dígitos con CVV de 4
+- **THEN** los cifrados del número miden 35 bytes en las dos, los de la caducidad 23 y los del CVV 20
+
+#### Scenario: Valor que en bytes no cabe
+- **WHEN** se intenta cifrar un CVV de 4 caracteres que ocupa 5 bytes en UTF-8
+- **THEN** el módulo lo rechaza sin cifrar nada
+
+### Requirement: Borrado de los bytes en claro
+El módulo SHALL sobrescribir con ceros los bytes en claro de `K_t` y de cada
+valor en cuanto deje de necesitarlos, también si la operación falla.
+
+#### Scenario: Fallo al cifrar
+- **WHEN** el cifrado de un valor falla
+- **THEN** los bytes en claro de ese valor quedan a cero
+
+#### Scenario: Valor descifrado de longitud inesperada
+- **WHEN** un valor descifrado no mide lo esperado
+- **THEN** el módulo lanza `TarjetaCifradaError` y los bytes descifrados quedan a cero
 
 ### Requirement: Edición con la misma clave de tarjeta
 Al modificar una tarjeta, el cliente SHALL recuperar `K_t` con `k_U` a partir
@@ -97,13 +121,11 @@ las fechas de creación y modificación.
 
 ### Requirement: Módulo de cifrado de tarjetas en el cliente
 El cliente SHALL tener un módulo `client/src/security/tarjetas-cifradas.js`,
-sin dependencias del DOM, que ofrezca `cifrarTarjeta(K_U, { id, number, expiry, cvv })`,
-`abrirClaveTarjeta(k_U, wrappedKey)`, `cifrarValores(K_t, id, valores)` y
-`descifrarTarjeta(k_U, tarjetaCifrada)`, todo en base64 hacia fuera y
-`CryptoKey` hacia dentro, y que lance `TarjetaCifradaError` ante cualquier
-fallo de apertura o de integridad sin distinguir la causa. El módulo SHALL
-poder ejecutarse en Node con el mismo código, para la semilla, los scripts y
-las pruebas.
+sin dependencias del DOM, con `cifrarTarjeta`, `abrirClaveTarjeta`,
+`cifrarValores` y `descifrarTarjeta`, en base64 hacia fuera y `CryptoKey`
+hacia dentro. Ante cualquier fallo de apertura o de integridad SHALL lanzar
+`TarjetaCifradaError` sin distinguir la causa. SHALL ejecutarse en Node con
+el mismo código, para la semilla, los scripts y las pruebas.
 
 #### Scenario: Semilla y navegador coinciden
 - **WHEN** la semilla cifra la tarjeta de prueba desde Node y el navegador la descifra tras el login del empleado de prueba

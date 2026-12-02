@@ -55,6 +55,10 @@ completa en el formato del listado.
 - **WHEN** el empleado de prueba envía `PATCH /api/private/cards/:id` sobre su tarjeta con `{ "expiry": { "iv", "ciphertext" } }` nuevos
 - **THEN** el servidor responde `200` con el nuevo `expiry`, y `number`, `cvv` y `wrappedKey` iguales que antes
 
+#### Scenario: Cambiar el número
+- **WHEN** el empleado de prueba envía `PATCH` sobre su tarjeta con `{ "number": { "iv", "ciphertext" } }` nuevos, cifrados con la clave de la tarjeta
+- **THEN** el servidor responde `200` con el nuevo `number`, y al descifrarlo el cliente obtiene el número nuevo
+
 #### Scenario: Intento de cambiar la clave envuelta
 - **WHEN** se envía `PATCH` con `{ "wrappedKey": "…" }`
 - **THEN** el servidor responde `400` y la tarjeta no cambia
@@ -100,6 +104,26 @@ cliente antes de cifrar, con las reglas de `validation/card.js`.
 #### Scenario: JSON ilegible
 - **WHEN** se envía un cuerpo que no es JSON válido
 - **THEN** el servidor responde `400` con `{ "error": "Datos de tarjeta no válidos" }`
+
+#### Scenario: Número que no supera Luhn
+- **WHEN** el usuario intenta dar de alta `4111111111111112` desde el cliente
+- **THEN** el cliente lo rechaza con las reglas de `validation/card.js` y no envía nada; el servidor no lo podría detectar, porque solo recibe texto cifrado
+
+#### Scenario: Tarjeta caducada
+- **WHEN** el usuario intenta dar de alta desde el cliente una tarjeta cuya caducidad es el mes anterior al actual
+- **THEN** el cliente la rechaza y no envía nada
+
+#### Scenario: Tarjeta que caduca este mes
+- **WHEN** el usuario da de alta desde el cliente una tarjeta cuya caducidad es el mes actual
+- **THEN** el cliente la cifra y el servidor responde `201`
+
+#### Scenario: CVV con letras
+- **WHEN** el usuario intenta dar de alta desde el cliente una tarjeta con CVV `12a`
+- **THEN** el cliente la rechaza y no envía nada
+
+#### Scenario: Mes de caducidad sin año
+- **WHEN** se envía una modificación con `{ "expiryMonth": 3 }`
+- **THEN** el servidor responde `400`, porque el campo no está admitido
 
 #### Scenario: Contenido no se valida en el servidor
 - **WHEN** se envía un alta estructuralmente válida cuyo texto cifrado no corresponde a ninguna tarjeta real

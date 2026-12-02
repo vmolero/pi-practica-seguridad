@@ -44,8 +44,10 @@ export class TarjetaCifradaError extends Error {
   }
 }
 
+// El servidor guarda el id en minúsculas: el AAD también, para que un id
+// enviado en mayúsculas no deje la tarjeta imposible de descifrar.
 function aad(id, field) {
-  return encoder.encode(`${id}:${field}`);
+  return encoder.encode(`${String(id).toLowerCase()}:${field}`);
 }
 
 function importarClaveTarjeta(raw) {
@@ -56,14 +58,19 @@ async function cifrarValor(K_t, id, field, value) {
   const length = FIELD_LENGTHS[field];
   if (typeof value !== 'string' || value.length > length) throw new TypeError(`Valor de ${field} no válido`);
   const plaintext = encoder.encode(value.padStart(length, ' '));
-  const iv = globalThis.crypto.getRandomValues(new Uint8Array(IV_LENGTH));
-  const ciphertext = await subtle.encrypt(
-    { name: 'AES-GCM', iv, additionalData: aad(id, field), tagLength: TAG_LENGTH },
-    K_t,
-    plaintext,
-  );
-  plaintext.fill(0);
-  return { iv: toBase64(iv), ciphertext: toBase64(ciphertext) };
+  try {
+    // En bytes, no en caracteres: un carácter no ASCII cambiaría el tamaño.
+    if (plaintext.length !== length) throw new TypeError(`Valor de ${field} no válido`);
+    const iv = globalThis.crypto.getRandomValues(new Uint8Array(IV_LENGTH));
+    const ciphertext = await subtle.encrypt(
+      { name: 'AES-GCM', iv, additionalData: aad(id, field), tagLength: TAG_LENGTH },
+      K_t,
+      plaintext,
+    );
+    return { iv: toBase64(iv), ciphertext: toBase64(ciphertext) };
+  } finally {
+    plaintext.fill(0);
+  }
 }
 
 async function descifrarValor(K_t, id, field, { iv, ciphertext }) {
@@ -72,10 +79,12 @@ async function descifrarValor(K_t, id, field, { iv, ciphertext }) {
     K_t,
     fromBase64(ciphertext),
   ));
-  if (plaintext.length !== FIELD_LENGTHS[field]) throw new TarjetaCifradaError();
-  const value = decoder.decode(plaintext).trimStart();
-  plaintext.fill(0);
-  return value;
+  try {
+    if (plaintext.length !== FIELD_LENGTHS[field]) throw new TarjetaCifradaError();
+    return decoder.decode(plaintext).trimStart();
+  } finally {
+    plaintext.fill(0);
+  }
 }
 
 /**

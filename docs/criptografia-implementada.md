@@ -142,7 +142,8 @@ Al guardar (`createCard` en `cards.js` → `cifrarTarjeta`):
    validación de contenido que hay: el servidor no verá los datos.
 2. `id` ← `crypto.randomUUID()`.
 3. `K_t` ← 32 bytes aleatorios, importados como clave AES-GCM no exportable;
-   los bytes en crudo se ponen a cero.
+   los bytes en crudo se ponen a cero tras envolverlos (paso 5), también si
+   algo falla.
 4. Cada valor se lleva a tamaño fijo (número a 19 caracteres y CVV a 4,
    rellenando con espacios por la izquierda; caducidad `MM/AAAA`) y se cifra
    por separado: `VI_x` ← 12 bytes aleatorios,
