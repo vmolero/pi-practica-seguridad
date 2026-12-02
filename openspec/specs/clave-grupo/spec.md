@@ -1,7 +1,12 @@
 # clave-grupo Specification
 
 ## Purpose
-TBD - created by archiving change paso-13-clave-grupo. Update Purpose after archive.
+Define cómo cada grupo obtiene una clave simétrica `K_G` que solo conocen sus
+miembros: el navegador del administrador la genera y la envuelve para la
+clave pública certificada de cada uno, el servidor guarda las envolturas sin
+poder abrirlas, y cada miembro abre la suya en su navegador tras iniciar
+sesión.
+
 ## Requirements
 ### Requirement: Generación y envoltura de la clave de grupo
 Al crear un grupo, el navegador del administrador SHALL generar una `K_G`
