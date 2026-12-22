@@ -1,14 +1,12 @@
-# Spec Delta
+# tarjetas-grupo Specification
 
 ## Purpose
-
 Define las tarjetas que pertenecen a un grupo: cómo las cifra el navegador del
 administrador con una clave de tarjeta envuelta con la clave de grupo `K_G`,
 cómo las guarda el servidor sin poder leerlas, quién puede crearlas,
 modificarlas y borrarlas, y cómo las lee cada miembro.
 
-## ADDED Requirements
-
+## Requirements
 ### Requirement: Cifrado de los valores de una tarjeta grupal
 Para una tarjeta grupal, el navegador del administrador SHALL generar una
 `K_t` aleatoria de 256 bits y cifrar con ella `number`, `expiry` y `cvv`
@@ -88,10 +86,9 @@ el id ya existe, SHALL responder `409` con `{ "error": "La tarjeta ya existe" }`
 - **THEN** el servidor responde `401` y no crea nada
 
 ### Requirement: Versión de la clave de grupo en el alta
-Si la `keyVersion` del alta no es la versión actual del grupo, el servidor
-SHALL responder `409` con `{ "error": "La clave del grupo ha cambiado" }`
-sin crear nada. La comprobación SHALL hacerse en la misma transacción que el
-alta.
+El servidor SHALL responder `409` con `{ "error": "La clave del grupo ha cambiado" }`
+sin crear nada si la `keyVersion` del alta no es la versión actual del grupo.
+La comprobación SHALL hacerse en la misma transacción que el alta.
 
 #### Scenario: Versión de clave desactualizada
 - **WHEN** el alta trae `keyVersion` 2 y la versión actual del grupo es 1
@@ -207,3 +204,4 @@ incluir el contenido de la petición.
 #### Scenario: Contenido de la base de datos
 - **WHEN** el administrador ha creado una tarjeta grupal con el número `4111111111111111`
 - **THEN** ni `CARD` ni `GROUP_CARD` contienen ese número, su CVV ni su caducidad en claro, ni ninguna clave de 32 bytes sin envolver
+

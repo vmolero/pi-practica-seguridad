@@ -113,7 +113,7 @@ clave pública de un miembro por la suya y leer todo lo que se le comparta.
 
 ### Paso 14 · Tarjetas de grupo y vista en claro
 
-> **Implementado** (02-dic-2026), pendiente de archivar: `openspec/changes/paso-14-tarjetas-grupo`; código explicado en `docs/codigo-explicado/paso-14-tarjetas-grupo.md`; revisión criptográfica en `docs/revisiones/paso-14-revision-criptografica.md`. Como en los pasos 10, 11 y 13, la parte criptográfica la ha implementado Claude y queda justificada en esa revisión. `w_t,G = AES-256-GCM(K_G, VI_w, K_t, AAD = "tarjeta:<id>:v<v>")`, 48 bytes; la vista en claro dura 30 segundos.
+> **Hecho** (02-dic-2026). Archivado el 22-dic-2026 en `openspec/changes/archive/2026-12-22-paso-14-tarjetas-grupo`; spec vigente `openspec/specs/tarjetas-grupo/`; la comprobación manual en el navegador (tarea 5.4) queda pendiente del usuario; código explicado en `docs/codigo-explicado/paso-14-tarjetas-grupo.md`; revisión criptográfica en `docs/revisiones/paso-14-revision-criptografica.md`. Como en los pasos 10, 11 y 13, la parte criptográfica la ha implementado Claude y queda justificada en esa revisión. `w_t,G = AES-256-GCM(K_G, VI_w, K_t, AAD = "tarjeta:<id>:v<v>")`, 48 bytes; la vista en claro dura 30 segundos.
 
 - El administrador crea una tarjeta en un grupo: se cifra como en el paso 10,
   pero `K_t` se guarda como `w_t,G` en una tabla `GROUP_CARD` en lugar de

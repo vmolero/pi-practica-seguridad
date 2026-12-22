@@ -1,6 +1,6 @@
 # Código explicado · Paso 14: tarjetas de grupo
 
-> Cambio OpenSpec `openspec/changes/paso-14-tarjetas-grupo`. Diagramas en
+> Cambio OpenSpec `openspec/changes/archive/2026-12-22-paso-14-tarjetas-grupo`. Diagramas en
 > [diagrama-secuencia-tarjeta-grupo.md](../diagrama-secuencia-tarjeta-grupo.md).
 > Las decisiones D1 a D8 están en el `design.md` del cambio; aquí se ve cómo
 > queda cada una en el código real. Revisión criptográfica en
