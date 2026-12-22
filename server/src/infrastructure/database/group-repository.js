@@ -7,6 +7,9 @@ import { Buffer } from 'node:buffer';
 import { createPublicKey } from 'node:crypto';
 import { deleteCardsOfCreatedGroup } from './group-card-repository.js';
 
+// hasContract (paso 15): 1 si el grupo tiene fila en GROUP_CONTRACT. Solo la
+// existencia, sin leer ninguna columna del contrato.
+const HAS_CONTRACT = 'EXISTS (SELECT 1 FROM GROUP_CONTRACT WHERE GROUP_CONTRACT.groupId = USER_GROUP.id) AS hasContract';
 const GROUP_COLUMNS = ['USER_GROUP.id', 'USER_GROUP.name', 'USER_GROUP.createdBy', 'USER_GROUP.keyVersion', 'USER_GROUP.createdAt'];
 const INITIAL_KEY_VERSION = 1;
 const MEMBER_COLUMNS = ['GROUP_MEMBER.groupId', 'USER.id', 'USER.name', 'USER.email'];
@@ -110,7 +113,7 @@ export function createGroupRepository(knex) {
           keyVersion: INITIAL_KEY_VERSION,
         })));
 
-        const group = await trx('USER_GROUP').select(GROUP_COLUMNS).where({ id }).first();
+        const group = await trx('USER_GROUP').select([...GROUP_COLUMNS, trx.raw(HAS_CONTRACT)]).where({ id }).first();
         const [created] = await withMembers(trx, [group]);
         return created;
       });
@@ -118,7 +121,7 @@ export function createGroupRepository(knex) {
 
     /** Grupos creados por `userId`, ordenados por id, con sus miembros. */
     async listCreatedBy(userId) {
-      const groups = await knex('USER_GROUP').select(GROUP_COLUMNS).where({ createdBy: userId }).orderBy('id');
+      const groups = await knex('USER_GROUP').select([...GROUP_COLUMNS, knex.raw(HAS_CONTRACT)]).where({ createdBy: userId }).orderBy('id');
       return withMembers(knex, groups);
     },
 
@@ -134,7 +137,7 @@ export function createGroupRepository(knex) {
           this.on('mine.groupId', '=', 'USER_GROUP.id').andOnVal('mine.userId', '=', userId);
         })
         .join('USER as creator', 'creator.id', 'USER_GROUP.createdBy')
-        .select([...GROUP_COLUMNS, 'creator.name as creatorName', 'mine.wrappedGroupKey as wrappedKey'])
+        .select([...GROUP_COLUMNS, knex.raw(HAS_CONTRACT), 'creator.name as creatorName', 'mine.wrappedGroupKey as wrappedKey'])
         .orderBy('USER_GROUP.id');
       return withMembers(knex, groups);
     },

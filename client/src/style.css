@@ -667,3 +667,19 @@ h3 {
 .group-key[data-state='failed'] {
   color: var(--danger);
 }
+
+/* Contrato del grupo (paso 15) */
+.group-contract {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.group-contract[data-state='failed'] {
+  color: var(--danger);
+}
+
+.group-contract .fingerprint {
+  font-size: 11px;
+  word-spacing: 2px;
+}

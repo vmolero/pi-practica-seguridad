@@ -130,6 +130,10 @@ clave pública de un miembro por la suya y leer todo lo que se le comparta.
 
 ### Paso 15 · Contrato de corresponsabilidad
 
+> **Hecho** (implementado el 22-dic-2026). Cambio en `openspec/changes/paso-15-contrato`, pendiente de archivar; la comprobación manual en el navegador (tarea 5.4: crear un grupo, descargar el contrato con el administrador y con el empleado y comparar huellas) queda pendiente del usuario y la cubre la prueba de la API. Diagrama en `docs/diagrama-secuencia-contrato.md`; código explicado en `docs/codigo-explicado/paso-15-contrato.md`; revisión criptográfica en `docs/revisiones/paso-15-revision-criptografica.md`. Como en los pasos 10, 11, 13 y 14, la parte criptográfica la ha implementado Claude y queda justificada en esa revisión. `c_C = AES-256-GCM(K_C, VI_C, contrato, AAD = "contrato:<G>")`, `w_C,G = AES-256-GCM(K_G, VI_w, K_C, AAD = "contrato:<G>:v<v>")` (48 bytes) y `h_C = SHA-256(contrato)`; tabla `GROUP_CONTRACT` con `groupId` como clave primaria.
+>
+> **Decisión D2 del cambio: dos peticiones.** El AAD necesita `G`, y `G` lo asigna el servidor al crear el grupo. Por eso el navegador primero crea el grupo (`POST /api/private/admin/groups`) y, con el `G` devuelto, genera el contrato y lo envía en una segunda petición (`POST /api/private/admin/groups/:G/contract`). Si la segunda falla, o el grupo es anterior a este paso, el creador ve «Generar contrato», que repite solo ese paso; un segundo contrato responde `409`. Se descartaron un identificador generado en el cliente (cambiaría la clave primaria de `USER_GROUP` y las rutas de los pasos 12 a 14) y una sola petición sin `G` en el AAD (perdería la vinculación al grupo). El precio es que un grupo puede quedar un momento sin contrato, lo que no revela nada. Para cifrar sin volver a iniciar sesión, la `K_G` del grupo recién creado se queda en la sesión como `CryptoKey` no exportable.
+
 - Plantilla en el repositorio con un texto legal básico y campos `{{grupo}}`,
   `{{miembros}}`, `{{administrador}}` y `{{fecha}}`. Los valores se insertan
   como texto, sin interpretar (sin HTML), para evitar inyecciones.

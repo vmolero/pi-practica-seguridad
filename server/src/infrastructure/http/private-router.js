@@ -11,6 +11,7 @@ import { createRequireAdmin } from './require-admin.js';
  */
 export function createPrivateRouter({
   authMiddleware, userAdminService, userRepository, cardService, groupService, groupCardService,
+  groupContractService,
 }) {
   const router = Router();
 
@@ -21,12 +22,13 @@ export function createPrivateRouter({
   });
 
   router.use('/cards', createCardsRouter({ cardService }));
-  router.use('/groups', createGroupsRouter({ groupService }));
+  router.use('/groups', createGroupsRouter({ groupService, groupContractService }));
 
   router.use('/admin', createAdminRouter({
     userAdminService,
     groupService,
     groupCardService,
+    groupContractService,
     requireAdmin: createRequireAdmin({ userRepository }),
   }));
 

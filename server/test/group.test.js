@@ -18,11 +18,12 @@ const row = {
 };
 
 describe('toAdminGroup', () => {
-  it('devuelve solo id, name, keyVersion, createdAt y members { id, name, email }', () => {
+  it('devuelve solo id, name, keyVersion, hasContract, createdAt y members { id, name, email }', () => {
     assert.deepEqual(toAdminGroup(row), {
       id: 4,
       name: 'Viajes',
       keyVersion: 1,
+      hasContract: false,
       createdAt: '2026-11-25T09:00:00.000Z',
       members: [{ id: 1, name: 'Empleado', email: 'e@x.com' }, { id: 2, name: 'Admin', email: 'a@x.com' }],
     });
@@ -38,9 +39,20 @@ describe('toMemberGroup', () => {
       name: 'Viajes',
       keyVersion: 1,
       wrappedKey: 'W_PROPIA',
+      hasContract: false,
       createdBy: { id: 2, name: 'Admin' },
       members: [{ id: 1, name: 'Empleado', email: 'e@x.com' }, { id: 2, name: 'Admin', email: 'a@x.com' }],
     });
     assert.doesNotMatch(JSON.stringify(group), /isAdmin|publicKey|Certificate|loginKey|W_AJENA|wrappedGroupKey/);
+  });
+});
+
+describe('hasContract (paso 15)', () => {
+  it('es un booleano y no arrastra ninguna columna del contrato', () => {
+    const withContract = { ...row, hasContract: 1, contractCiphertext: 'C_SECRETO', hash: 'H_C' };
+    assert.equal(toAdminGroup(withContract).hasContract, true);
+    assert.equal(toMemberGroup(withContract).hasContract, true);
+    assert.equal(toMemberGroup({ ...row, hasContract: 0 }).hasContract, false);
+    assert.doesNotMatch(JSON.stringify([toAdminGroup(withContract), toMemberGroup(withContract)]), /C_SECRETO|H_C|contract(Iv|Ciphertext)/);
   });
 });

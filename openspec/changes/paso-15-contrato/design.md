@@ -139,10 +139,12 @@ fase de firmas exigirá que exista.
 
 ### D3. `K_G` del grupo recién creado en la sesión
 
-`generarClaveGrupo` importa `K_G` como `CryptoKey` AES-GCM no exportable, con
-usos `wrapKey` y `unwrapKey`, **antes** de borrar los bytes. Devuelve
-`{ envolturas, K_G }` en lugar de solo las envolturas, y
-`envolverClaveParaMiembros` hace lo mismo.
+La función nueva `generarClaveGrupoYClave` importa `K_G` como `CryptoKey`
+AES-GCM no exportable, con usos `wrapKey` y `unwrapKey`, **antes** de borrar
+los bytes, y devuelve `{ envolturas, K_G }`. `envolverClaveParaMiembros`
+devuelve lo mismo. `generarClaveGrupo` se mantiene y devuelve solo las
+envolturas, para no cambiar a quien ya la usa (semilla, scripts y tests de
+los pasos 13 y 14).
 
 Tras el alta, `GroupAdminPanel` guarda `K_G` con `setGroupKey(G, K_G)` y la
 usa para el contrato. `clearSession()` la borra como a las demás. Así el
@@ -164,13 +166,15 @@ script la usen igual. Es Markdown con un texto legal básico y los campos
 
 1. **Neutraliza cada valor:**
    - sustituye por un espacio los saltos de línea, los tabuladores y los
-     caracteres de control (`\p{Cc}`, más los separadores U+2028 y U+2029);
+     caracteres de control (`\p{Cc}`, más los separadores U+2028 y U+2029)
+     y los controles de dirección del texto (U+061C, U+200E, U+200F,
+     U+202A a U+202E y U+2066 a U+2069; hallazgo H1 de la revisión);
    - colapsa los espacios repetidos;
    - escapa con `\` los caracteres de Markdown
      `` \ ` * _ { } [ ] < > ( ) # ! | ~ & ``.
 
    Así, un nombre no puede abrir un título, un enlace, una imagen, HTML ni un
-   campo `{{…}}`.
+   campo `{{…}}`, ni hacer que el texto se vea en otro orden.
 2. **Sustituye los campos en una sola pasada**, con
    `replace(/\{\{(\w+)\}\}/g, …)`. Un valor que contenga `{{fecha}}` ya está
    escapado, y además nunca se vuelve a procesar. Un campo desconocido lanza
@@ -239,8 +243,10 @@ los 20 KiB.
   - un id no válido.
 
 **Listados.** `GET /api/private/groups` y `GET /api/private/admin/groups`
-añaden `hasContract` (booleano) a cada grupo. Se calcula con un `LEFT JOIN`,
-sin leer columnas del contrato.
+añaden `hasContract` (booleano) a cada grupo. Se calcula con una subconsulta
+`EXISTS (SELECT 1 FROM GROUP_CONTRACT WHERE groupId = USER_GROUP.id)`, sin
+leer columnas del contrato. (Un `LEFT JOIN` serviría igual; `EXISTS` no
+cambia el número de filas de los listados, que ya agrupan miembros.)
 
 ### D7. Descarga y huella en el cliente
 

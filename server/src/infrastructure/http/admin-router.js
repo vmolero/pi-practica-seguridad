@@ -16,14 +16,14 @@ export const INVALID_PUBLIC_KEY_IDS = 'Lista de usuarios no válida';
  * además el rol de administrador.
  */
 export function createAdminRouter({
-  userAdminService, groupService, groupCardService, requireAdmin,
+  userAdminService, groupService, groupCardService, groupContractService, requireAdmin,
 }) {
   const router = Router();
 
   router.use(requireAdmin);
   // Grupos (paso 12): antes de express.json para que tengan su propio
   // tratamiento del JSON ilegible y sus propios mensajes de error.
-  router.use('/groups', createAdminGroupsRouter({ groupService, groupCardService }));
+  router.use('/groups', createAdminGroupsRouter({ groupService, groupCardService, groupContractService }));
   router.use(express.json());
 
   router.get('/users', async (_request, response) => {

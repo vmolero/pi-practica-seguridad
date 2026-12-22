@@ -276,6 +276,10 @@ Para **crear un grupo**:
    grupo** y la cifra para cada miembro. El servidor solo recibe la clave
    cifrada y no la puede leer. El grupo aparece en la lista con todos sus
    miembros.
+4. Justo después, tu navegador genera el **contrato de corresponsabilidad**
+   del grupo (ver [Contrato del grupo](#contrato-del-grupo)) y lo envía
+   cifrado. No tienes que hacer nada más: la fila del grupo pasa a indicar
+   **Con contrato**.
 
 Si la clave de algún miembro no está certificada, el grupo **no se crea** y
 el mensaje dice de quién se trata. Puede ser un usuario creado antes de que
@@ -305,6 +309,36 @@ la clave del grupo.
 | *Grupo no encontrado* | El grupo ya no existe (por ejemplo, lo has borrado en otra pestaña). |
 | *No tienes permiso para gestionar grupos.* | Tu cuenta ya no es de administrador. |
 
+#### Contrato del grupo
+
+Cada grupo tiene un **contrato de corresponsabilidad**: un texto legal básico
+en el que los miembros se comprometen a usar bien las tarjetas del grupo. Se
+genera a partir de una plantilla fija con el nombre del grupo, la lista de
+miembros (nombre y correo), tu nombre y correo como administrador y la fecha.
+No incluye datos de las tarjetas. Tu navegador lo **cifra** con la clave del
+grupo antes de enviarlo: el servidor lo guarda, pero no lo puede leer.
+
+Cada fila de la sección **Grupos** indica **Con contrato** o **Sin contrato**.
+Un grupo puede quedar sin contrato si falló el envío justo después de crearlo
+(aparece el aviso *El grupo se ha creado, pero no se ha podido guardar su
+contrato*) o si se creó antes de que existieran los contratos. En ese caso,
+pulsa **Generar contrato** en su fila. Mientras el botón dice
+**Generando…**, tu navegador rellena la plantilla, cifra el contrato y lo
+envía. El contrato se genera **una sola vez** por grupo y no se puede
+sustituir.
+
+> **Aviso:** el contrato nombra a los miembros que tenía el grupo cuando se
+> generó. Todavía no se firma: por ahora sirve para que todos tengan el mismo
+> texto y puedan comprobarlo con su huella (ver [Mis grupos](#mis-grupos)).
+
+| Mensaje | Causa |
+| --- | --- |
+| *El grupo se ha creado, pero no se ha podido guardar su contrato (…). Usa «Generar contrato».* | El grupo existe, pero el contrato no llegó a guardarse. Pulsa **Generar contrato**. |
+| *No tienes la clave de este grupo en la sesión. Vuelve a iniciar sesión.* | Tu navegador no tiene la clave del grupo, que hace falta para cifrar el contrato. No se ha enviado nada. |
+| *El grupo ya tiene contrato* | El contrato ya existe (por ejemplo, lo has generado en otra pestaña). Recarga la página. |
+| *La clave del grupo ha cambiado* | La clave del grupo es más nueva que la que usaba tu navegador. Cierra sesión y vuelve a entrar. No se ha guardado nada. |
+| *Datos de contrato no válidos* | El contrato cifrado no tiene la forma esperada. No debería ocurrir desde el panel; vuelve a intentarlo. |
+
 #### Tarjetas de un grupo
 
 En tu panel **Mis tarjetas**, el formulario *Añadir una tarjeta* tiene un
@@ -326,7 +360,8 @@ tarjetas; los demás miembros solo pueden verlas.
 ### Pendiente
 
 * Asociar/Quitar tarjeta de empresa a empleados
-* Asociar/Revocar contrato a empleados para cada tarjeta.
+* Firmar el contrato del grupo y exigir las firmas de todos los miembros para
+  activar sus tarjetas (fase siguiente).
 
 ## Rol de empleado
 
@@ -457,12 +492,40 @@ cada grupo** y la guarda solo en memoria hasta que cierres sesión. Cada grupo
 lo indica:
 
 - **Clave del grupo abierta:** todo correcto. Con ella ves las tarjetas del
-  grupo en **Mis tarjetas**; la usará también el contrato cuando esté
-  disponible.
+  grupo en **Mis tarjetas** y abres el contrato del grupo.
 - **No se ha podido abrir la clave de este grupo:** la clave cifrada para ti
   falta, está dañada o no se cifró con tu clave. Los demás grupos y tu sesión
   siguen funcionando. Avisa al administrador del grupo: tendrá que borrarlo y
   crearlo de nuevo.
+
+Si el grupo tiene contrato de corresponsabilidad, su fila muestra el botón
+**Descargar contrato**; si no, indica **Sin contrato** (el administrador del
+grupo lo puede generar). Al pulsarlo, el botón dice **Abriendo…** mientras tu
+navegador:
+
+1. pide al servidor el contrato cifrado (solo lo entrega a los miembros);
+2. lo descifra con la clave del grupo;
+3. comprueba que su resumen SHA-256 coincide con el que se guardó al
+   generarlo, para asegurarse de que el texto no ha cambiado;
+4. lo descarga como `contrato-grupo-<número>.md`, un archivo de texto que
+   puedes abrir con cualquier editor o visor de Markdown.
+
+El contrato **no se muestra en la página**: solo se descarga. Después
+aparece su **huella**: *Huella del contrato (SHA-256)*, 64 caracteres
+hexadecimales en grupos de cuatro (por ejemplo, `b4d3 fe92 75ff …`). Todos
+los miembros del mismo grupo deben ver **la misma huella**. Para comprobar
+que tienes el mismo contrato que los demás, compárala con la de otro miembro
+por un canal distinto de la aplicación (en persona o por teléfono). Si no
+coincide, avisa al administrador del grupo.
+
+En el texto descargado, algunos caracteres de los nombres aparecen con una
+barra delante (por ejemplo, `\_` o `\(`). Es a propósito: evita que un nombre
+se convierta en un enlace o en un título al abrir el archivo.
+
+| Mensaje | Causa |
+| --- | --- |
+| *No se ha podido abrir el contrato.* | Tu navegador no tiene la clave del grupo, o el contrato está dañado o no corresponde a su resumen. No se ha descargado nada. Cierra sesión y vuelve a entrar; si sigue, avisa al administrador del grupo. |
+| *Contrato no encontrado* | El grupo ya no tiene contrato o ya no eres miembro (por ejemplo, se ha borrado el grupo). Recarga la página. |
 
 > **Nota para quien mantiene el sistema:** la migración del paso 13 se niega
 > a aplicarse si hay grupos creados antes de que existiera la clave de grupo.
@@ -470,5 +533,5 @@ lo indica:
 
 ### Pendiente
 
-* Descargar contrato de tarjeta de empresa (si tiene alguna asociada)
+* Firmar el contrato del grupo (fase siguiente).
 * Compartir tarjeta con otro empleado (fase 2)

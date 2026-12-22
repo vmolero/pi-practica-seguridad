@@ -1,6 +1,7 @@
 import { createApp } from './src/app.js';
 import { createAuthService } from './src/application/auth-service.js';
 import { createGroupCardService } from './src/application/group-card-service.js';
+import { createGroupContractService } from './src/application/group-contract-service.js';
 import { createCardService } from './src/application/card-service.js';
 import { createGroupService } from './src/application/group-service.js';
 import { createUserAdminService } from './src/application/user-admin-service.js';
@@ -8,6 +9,7 @@ import { loadConfig } from './src/config.js';
 import { createDatabase } from './src/infrastructure/database/knex.js';
 import { createCardRepository } from './src/infrastructure/database/card-repository.js';
 import { createGroupCardRepository } from './src/infrastructure/database/group-card-repository.js';
+import { createGroupContractRepository } from './src/infrastructure/database/group-contract-repository.js';
 import { createGroupRepository } from './src/infrastructure/database/group-repository.js';
 import { createUserRepository } from './src/infrastructure/database/user-repository.js';
 import { createHttpsServer } from './src/infrastructure/http/https-server.js';
@@ -45,10 +47,14 @@ const userAdminService = createUserAdminService({
 const groupCardRepository = createGroupCardRepository(knex);
 const cardService = createCardService({ cardRepository: createCardRepository(knex), groupCardRepository });
 const groupCardService = createGroupCardService({ groupCardRepository });
+const groupContractService = createGroupContractService({
+  groupContractRepository: createGroupContractRepository(knex),
+});
 const groupService = createGroupService({ groupRepository: createGroupRepository(knex) });
 
 const app = createApp({
   authService, tokenService, userAdminService, userRepository, cardService, groupService, groupCardService,
+  groupContractService,
 });
 
 // Solo HTTPS: sin un certificado válido el servidor no arranca.

@@ -6,6 +6,7 @@ import { importarClaveServidor, mensajeCertificado } from './certificados.js';
 import {
   ClaveGrupoError, ETIQUETA_CLAVE_GRUPO, LONGITUD_CLAVE_GRUPO, MiembroNoCertificadoError,
   abrirClaveGrupo, envolverClaveGrupo, envolverClaveParaMiembros, etiquetaClaveGrupo, generarClaveGrupo,
+  generarClaveGrupoYClave,
 } from './claves-grupo.js';
 import { abrirClaveTarjeta, cifrarTarjeta } from './tarjetas-cifradas.js';
 
@@ -146,11 +147,22 @@ describe('claves-grupo', () => {
 
   it('envolverClaveParaMiembros verifica cada certificado y envuelve para todos', async () => {
     const miembros = [{ id: 1, name: 'Ana' }, { id: 2, name: 'Bea' }];
-    const envolturas = await envolverClaveParaMiembros(K_S, miembros, [entrada(2, bea), entrada(1, ana)]);
+    const { envolturas, K_G } = await envolverClaveParaMiembros(K_S, miembros, [entrada(2, bea), entrada(1, ana)]);
     assert.deepEqual(envolturas.map((e) => e.id), [1, 2]);
     const K_Ga = await abrirClaveGrupo(ana.k_U, { ...envolturas[0], keyVersion: 1 });
     const K_Gb = await abrirClaveGrupo(bea.k_U, { ...envolturas[1], keyVersion: 1 });
     assert.ok(await mismaClave(K_Ga, K_Gb));
+    // La K_G que se queda el administrador (paso 15) es la misma que abren los miembros.
+    assert.ok(await mismaClave(K_G, K_Ga));
+  });
+
+  it('generarClaveGrupoYClave devuelve K_G no exportable, solo con wrapKey y unwrapKey (paso 15)', async () => {
+    const { envolturas, K_G } = await generarClaveGrupoYClave([{ id: 1, K_U: ana.K_U }]);
+    assert.equal(envolturas.length, 1);
+    assert.equal(K_G.extractable, false);
+    assert.deepEqual([...K_G.usages].sort(), ['unwrapKey', 'wrapKey']);
+    await assert.rejects(subtle.exportKey('raw', K_G));
+    assert.ok(await mismaClave(K_G, await abrirClaveGrupo(ana.k_U, { ...envolturas[0], keyVersion: 1 })));
   });
 
   it('envolverClaveParaMiembros nombra al miembro sin clave certificada y no envuelve', async () => {

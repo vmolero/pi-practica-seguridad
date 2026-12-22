@@ -34,6 +34,11 @@ cifradas de extremo a extremo (paso 10)». Los símbolos (`K_L`, `K_D`, `c_kU`,
 6. Una tarjeta de grupo se cifra como una personal, pero su `K_t` se envuelve
    con `K_G` (AES-256-GCM, con datos asociados que la atan a la tarjeta y a la
    versión de `K_G`). Cualquier miembro la abre; el servidor no (paso 14).
+7. El contrato de corresponsabilidad de un grupo se rellena en el navegador
+   del administrador, se cifra con una clave aleatoria `K_C` (AES-256-GCM,
+   atado al grupo) y `K_C` se envuelve con `K_G`, como las tarjetas de grupo.
+   Se guarda también su resumen `h_C = SHA-256(contrato)`, que cada miembro
+   comprueba al descargarlo (paso 15).
 
 ```
 contraseña ──H──▶ h (32 bytes) ──┬── h[0..15]  = K_L ──▶ viaja al servidor ──▶ h_L = scrypt(K_L ‖ pimienta, sal)
@@ -47,6 +52,9 @@ grupo:   Ver_KS(M_U, σ_U) de cada miembro ──▶ K_G ←aleatoria──▶ w
 
 tarjeta  K_t ←aleatoria──▶ c_x como arriba  y  w_t,G = AES-GCM(K_G, VI_w, K_t, AAD = "tarjeta:id:vv")  ──▶ al servidor
 de grupo K_G (de la sesión) ──▶ K_t = AES-GCM⁻¹(K_G, VI_w, w_t,G) no exportable ──▶ m_x = AES-GCM⁻¹(K_t, VI_x, c_x) ◀── del servidor
+
+contrato K_C ←aleatoria──▶ c_C = AES-GCM(K_C, VI_C, contrato, AAD = "contrato:G")  y  w_C,G = AES-GCM(K_G, VI_w, K_C, AAD = "contrato:G:vv")  y  h_C = SHA-256(contrato) ──▶ al servidor
+         K_G (de la sesión) ──▶ K_C = AES-GCM⁻¹(K_G, VI_w, w_C,G) no exportable ──▶ contrato = AES-GCM⁻¹(K_C, VI_C, c_C) ──▶ SHA-256 = h_C? ──▶ .md ◀── del servidor
 ```
 
 ## Dónde está el código
@@ -64,7 +72,7 @@ de grupo K_G (de la sesión) ──▶ K_t = AES-GCM⁻¹(K_G, VI_w, w_t,G) no e
 | `server/src/infrastructure/http/card-request.js` | Solo estructura: UUID, 12 bytes de `iv`, 35/23/20 bytes de `ciphertext`, 256 de `wrappedKey`. No puede validar el contenido. | `POST` y `PATCH /api/private/cards` |
 | `client/src/api/auth.js` y `client/src/api/session.js` | Login desde el navegador: deriva las claves, envía `K_L`, abre `k_U` con `K_D`, comprueba el par y guarda el token, `K_U` y `k_U` solo en memoria. | Formulario de login y cierre de sesión. |
 | `client/src/components/UserAdminPanel.jsx` | Alta desde el panel: comprueba la contraseña, deriva `K_L`, genera las claves y envía todo sin la contraseña. | Formulario «Dar de alta un usuario». |
-| `server/seeds/01_usuarios_demo.cjs` | Crea los dos usuarios de prueba y la tarjeta cifrada del empleado con el mismo código que el navegador. | `npm run db:seed --workspace=server` |
+| `server/seeds/01_usuarios_demo.cjs` | Crea los dos usuarios de prueba y la tarjeta cifrada del empleado con el mismo código que el navegador. Desde el paso 14, el grupo «Viajes de empresa» con su tarjeta grupal, y desde el paso 15 su contrato, con una fecha fija. | `npm run db:seed --workspace=server` |
 | `scripts/cifrar-tarjeta.mjs` | Cifra una tarjeta como el navegador (cuerpo listo para `curl`) o, con `--abrir`, descifra una con la contraseña del usuario. | A mano, para probar la API y reproducir el ejemplo. |
 | `server/src/infrastructure/security/signing-service.js` | Carga `k_S` (solo ECDSA P-256) y expone `sign(bytes)` → 64 bytes `r ‖ s` y `verify(bytes, σ)`. Nunca expone `k_S`. | Al arrancar el servidor y la semilla (paso 11). |
 | `server/src/infrastructure/security/certificate-message.js` | `certificateMessage(usuario)` → `M_U`. `createPublicKeyCertifier(firma)` → `σ_U` en base64. | En el alta de usuario, dentro de la transacción (paso 11). |
@@ -77,6 +85,12 @@ de grupo K_G (de la sesión) ──▶ K_t = AES-GCM⁻¹(K_G, VI_w, w_t,G) no e
 | `client/src/api/group-keys.js` (paso 14) y `client/src/api/cards.js` | `cargarClavesDeGrupos()`: abre las `K_G` una vez por sesión para «Mis grupos» y «Mis tarjetas». `createGroupCard`, `updateGroupCard`, `deleteGroupCard`, y `revealCard(tarjeta)`, que descifra en el momento para la vista en claro. | Panel «Mis tarjetas». |
 | `server/src/infrastructure/http/group-card-request.js` y `server/src/infrastructure/database/group-card-repository.js` | Forma del alta (`w_t,G` de 48 bytes, VI de 12, `keyVersion` entera ≥ 1, sin campos de más) y, en la transacción, que el grupo es de quien escribe y que `keyVersion` es la actual. No pueden abrir nada. | `POST /api/private/admin/groups/:groupId/cards` (paso 14). |
 | `scripts/tarjeta-grupo.mjs` | Genera una `K_G` y una `K_t` de prueba, envuelve, abre y descifra una tarjeta fija. `--id-mal` y `--version-mal` muestran que la envoltura no se abre con otro id ni con otra versión. Imprime las claves solo para la demostración; no usa la base de datos. | A mano, para reproducir el ejemplo. |
+| `client/src/contrato/plantilla.js` (paso 15) | `PLANTILLA_CONTRATO` (Markdown con `{{grupo}}`, `{{miembros}}`, `{{administrador}}` y `{{fecha}}`). `textoSeguro(valor)`: control y bidi → espacio, espacios colapsados y Markdown escapado con `\`. `rellenarContrato({ grupo, miembros, administrador, fecha })`: una sola pasada; un campo desconocido es un error. No es criptografía, pero decide qué se resume en `h_C`. | En el navegador del administrador, al generar el contrato. También en la semilla y en el script. |
+| `client/src/security/contrato.js` (paso 15) | `aadContrato(G)` → `AAD_C` y `aadEnvolturaContrato(G, v)` → `AAD_w`. `cifrarContrato(K_G, G, v, texto)`: valida grupo, versión y tamaño (≤ 32 KiB) antes de generar `K_C`, cifra el contrato, envuelve `K_C` con `wrapKey` (copia exportable solo para eso), calcula `h_C` y borra los bytes de `K_C` en un `finally`. `abrirContrato(K_G, G, datos)`: `K_C` no exportable, solo `decrypt`, descifra y compara `SHA-256` con `h_C`; cualquier fallo es `ContratoError`. `huellaHex(hash)`: `h_C` en hexadecimal en grupos de 4. | En el navegador: al crear el grupo o con «Generar contrato», y en «Descargar contrato». También en la semilla y en el script. |
+| `client/src/security/claves-grupo.js` (paso 15) | `generarClaveGrupoYClave(miembros, v)`: como `generarClaveGrupo`, pero importa `K_G` como `CryptoKey` no exportable (`wrapKey`, `unwrapKey`) **antes** de borrar sus bytes y devuelve `{ envolturas, K_G }`. `envolverClaveParaMiembros` devuelve lo mismo; `generarClaveGrupo` sigue devolviendo solo las envolturas. | En el navegador del administrador, al crear un grupo: la `K_G` se guarda en la sesión para cifrar el contrato. |
+| `client/src/api/groups.js`, `GroupAdminPanel.jsx` y `MyGroups.jsx` (paso 15) | `createContract(G, datos)` y `getContract(G)` solo transportan. `descargarContrato(G)`: toma `K_G` de la sesión, llama a `abrirContrato`, descarga un `Blob` `text/markdown` como `contrato-grupo-<G>.md`, revoca la URL `blob:` y devuelve la huella. El texto nunca se muestra ni va a la consola. | Paneles «Grupos» y «Mis grupos». |
+| `server/src/infrastructure/http/group-contract-request.js` y `server/src/infrastructure/database/group-contract-repository.js` (paso 15) | Forma del alta (base64 estricto, VI de 12 bytes, `c_C` de 17 a 32 784, `w_C,G` de 48, `h_C` de 32, `keyVersion` entera ≥ 1, sin campos de más) y, en la transacción, que el grupo es de quien escribe, que `keyVersion` es la actual y que no hay contrato. La lectura pasa por `GROUP_MEMBER`. No pueden abrir nada. | `POST /api/private/admin/groups/:groupId/contract` y `GET /api/private/groups/:groupId/contract`. |
+| `scripts/contrato-grupo.mjs` | Rellena la plantilla con datos fijos (grupo 1, fecha 22-dic-2026), genera una `K_G` de prueba, cifra el contrato, lo abre y comprueba `h_C`. `--grupo-mal`, `--version-mal` y `--alterado` muestran que no se abre con otro grupo, con otra versión ni con un byte de `c_C` cambiado. Imprime las claves solo para la demostración; no usa la base de datos. | A mano, para reproducir el ejemplo. |
 | `scripts/clave-grupo.mjs` | `envolver`: verifica los certificados, genera `K_G` y saca el cuerpo del alta. `abrir`: abre la envoltura de un miembro con su contraseña (`--etiqueta-mal` muestra que otra versión no se abre). Imprime `K_G` solo para la demostración. | A mano, para reproducir el ejemplo. |
 | `scripts/generar-claves-servidor.mjs` | `npm run claves:servidor`: genera `(K_S, k_S)` en `server/keys/`. | Una vez, antes del primer arranque. |
 | `scripts/certificar-usuarios.mjs` y `scripts/certificado-clave.mjs` | Certifican a los usuarios que no tienen certificado (o a todos con `--todos`) y muestran `K_S`, `M_U` y `σ_U` de un usuario con el resultado de verificarlo. | A mano, tras migrar o para reproducir el ejemplo. |
@@ -280,6 +294,62 @@ Por qué AES-GCM para la envoltura, el AAD y las alternativas descartadas
 (AES-KW, RSA por miembro, cifrar con `K_G` directamente, VI determinista):
 ver
 [codigo-explicado/paso-14-tarjetas-grupo.md](codigo-explicado/paso-14-tarjetas-grupo.md#por-qué-estos-algoritmos).
+
+### Crear y abrir el contrato de un grupo (paso 15)
+
+Justo después de crear el grupo G, en el navegador del administrador A que
+lo creó (`GroupAdminPanel.jsx` → `rellenarContrato` → `cifrarContrato` →
+`createContract`):
+
+1. `generarClaveGrupoYClave` ha dejado `K_G` como `CryptoKey` no exportable;
+   el panel la guarda en la sesión con el `G` que devolvió
+   `POST /api/private/admin/groups` (el AAD necesita `G`, que asigna el
+   servidor: por eso el contrato va en una segunda petición).
+2. `contrato = rellenarContrato({ grupo, miembros, administrador, fecha })`:
+   cada valor pasa por `textoSeguro` (control y bidi → espacio, Markdown
+   escapado) y los cuatro campos se sustituyen en una sola pasada.
+3. Comprueba `G`, `v` y que el contrato no está vacío y mide como mucho
+   32 KiB **antes** de generar nada.
+4. `K_C` ← 32 bytes de `crypto.getRandomValues`; `VI_C` ← 12 bytes.
+5. Importa `K_C` como AES-GCM **no exportable** (solo `encrypt`) y calcula
+   `c_C = AES-256-GCM(K_C, VI_C, contrato, AAD = "contrato:<G>")`:
+   `|contrato| + 16` bytes.
+6. `VI_w` ← 12 bytes; importa una copia **exportable** de `K_C` y calcula
+   `w_C,G = wrapKey("raw", K_C, K_G, {AES-GCM, VI_w, AAD = "contrato:<G>:v<v>"})`:
+   48 bytes.
+7. `h_C = SHA-256(contrato)`: 32 bytes.
+8. `K_C.fill(0)` en un `finally`, también si algo falla.
+9. `POST /api/private/admin/groups/G/contract` con `{ contract: { iv,
+   ciphertext }, wrappedKey, wrappedKeyIv, keyVersion, hash }`. El servidor
+   comprueba la forma y, en una transacción, que G es de A, que `keyVersion`
+   es la actual y que no hay contrato; inserta en `GROUP_CONTRACT`, o nada.
+   Si esta petición falla, el panel ofrece «Generar contrato», que repite los
+   pasos 2 a 9.
+
+Al pulsar «Descargar contrato», en el navegador de cada miembro U
+(`MyGroups.jsx` → `descargarContrato` → `abrirContrato`):
+
+10. `GET /api/private/groups/G/contract` → `{ groupId, contract: { iv,
+    ciphertext }, wrappedKey, wrappedKeyIv, keyVersion, hash, createdAt }`.
+    Si U no es miembro, `404`.
+11. Toma `K_G` de la sesión (paso 13). Exige `|w_C,G| = 48`, `|VI_w| = 12`,
+    `|VI_C| = 12` y `|h_C| = 32`.
+12. `K_C = unwrapKey("raw", w_C,G, K_G, {AES-GCM, VI_w, AAD = "contrato:<G>:v<v>"}, AES-GCM, no exportable, [decrypt])`.
+    Falla con otra `K_G`, otro grupo, otra versión, una envoltura de tarjeta
+    (`tarjeta:…`) o bytes cambiados.
+13. `contrato = AES-256-GCM⁻¹(K_C, VI_C, c_C, AAD = "contrato:<G>")`; falla si
+    `c_C` se ha tocado o es de otro grupo.
+14. Recalcula `SHA-256(contrato)` y lo compara con `h_C`. Cualquier fallo de
+    11 a 14 es «No se ha podido abrir el contrato.», sin distinguir la causa.
+15. Descarga un `Blob` `text/markdown;charset=utf-8` como
+    `contrato-grupo-<G>.md` con un enlace temporal, revoca la URL `blob:` y
+    muestra la huella (`huellaHex(h_C)`).
+
+Por qué una `K_C` propia envuelta con `K_G`, SHA-256 para `h_C` y las
+alternativas descartadas (cifrar con `K_G`, RSA-OAEP por miembro, AES-KW,
+SHA3-256, HMAC): ver
+[implementación y seguridad](primera-memoria/implementacion-y-seguridad.md#contrato-de-corresponsabilidad-paso-15)
+y [codigo-explicado/paso-15-contrato.md](codigo-explicado/paso-15-contrato.md).
 
 ## Ejemplo con valores reales
 
@@ -633,6 +703,87 @@ En la base de datos de desarrollo, la semilla guarda una tarjeta grupal en el
 grupo «Viajes de empresa» con el mismo código. Una consulta a `CARD` y
 `GROUP_CARD` solo devuelve base64; ningún número ni fecha en claro.
 
+### Contrato del grupo (paso 15)
+
+```bash
+node scripts/contrato-grupo.mjs
+```
+
+El script genera una `K_G` de prueba (en la aplicación la genera el
+administrador en el paso 13), rellena la plantilla con el grupo 1 «Viajes de
+empresa», el administrador y el empleado de prueba y la fecha fija del 22 de
+diciembre de 2026, cifra el contrato con `cifrarContrato` y lo abre con
+`abrirContrato`. Empieza así:
+
+```
+# Contrato de corresponsabilidad del grupo «Viajes de empresa»
+
+**Fecha:** 22 de diciembre de 2026
+
+**Administrador del grupo:** Administrador de prueba (admin@empresa.com)
+
+## Participantes
+
+- Empleado de prueba (empleado@empresa.com)
+- Administrador de prueba (admin@empresa.com)
+```
+
+Salida real (22/12/2026):
+
+```
+AVISO: imprime claves de demostración en hexadecimal. No uses estos valores para nada real.
+
+K_G                 56e0b44114abfbbf7c39dc7972efac1ffd69baf933c3ee810d4b826e367ec4ab
+contrato            1860 bytes UTF-8, empieza por «# Contrato de corresponsabilidad del grupo «Viajes de empresa»»
+AAD_C               contrato:1
+AAD_w               contrato:1:v1
+VI_C   (12 bytes)   d34691751f662aff3c1782a4
+c_C    (1876 bytes)  ce6bd38b29375241f7f80f9ad9b732f0…3e1b1930fd954b55ffcbec66edf3a22a
+VI_w   (12 bytes)   d0e71ecf23eb49d17b18f3f4
+w_C,G  (48 bytes)   2902962d0aef008336ed2b3ebc8541e8690baf05c7d889c6840e9aca56c77bfe84036a043b9be4421b0a14de419dc617
+h_C    (32 bytes)   b4d3fe9275ffbf03724b368688986d81622e13d3883995b5bc4dc9092406ba07
+huella              b4d3 fe92 75ff bf03 724b 3686 8898 6d81 622e 13d3 8839 95b5 bc4d c909 2406 ba07
+K_C                 f40835ea3d977e6e7600435d873d63da4d7b4db290d246a8562d6598d0f3e7e3
+
+Abierto: h_C coincide y el texto es el mismo = true
+```
+
+- `c_C` mide 1 876 bytes: los 1 860 del contrato más los 16 de la etiqueta
+  GCM. `w_C,G` mide 48: los 32 de `K_C` más la etiqueta.
+- **`h_C` es siempre el mismo** (`b4d3fe92…`), porque la plantilla, los datos
+  y la fecha son fijos; `K_G`, `K_C`, los VI, `c_C` y `w_C,G` cambian en cada
+  ejecución. Por eso el contrato que la semilla guarda para «Viajes de
+  empresa» en la base de datos de desarrollo tiene la misma huella. También
+  muestra la limitación de `h_C` en claro: quien conozca la plantilla y los
+  datos (el servidor los conoce) puede recalcularlo.
+- `K_C` se imprime abriendo la envoltura como exportable **solo en el
+  script**; `abrirContrato` la abre siempre no exportable y solo con
+  `decrypt`.
+
+Con otro grupo, con otra versión de `K_G` o con un byte de `c_C` cambiado, no
+se abre (el script termina con código 1):
+
+```bash
+node scripts/contrato-grupo.mjs --grupo-mal
+node scripts/contrato-grupo.mjs --version-mal
+node scripts/contrato-grupo.mjs --alterado
+```
+
+```
+No se abre con el grupo 2: No se ha podido abrir el contrato.
+No se abre con la versión 2: No se ha podido abrir el contrato.
+No se abre con un byte de c_C cambiado: No se ha podido abrir el contrato.
+```
+
+Los dos primeros fallan al abrir `w_C,G` (el AAD no cuadra) y el tercero al
+descifrar `c_C` (la etiqueta GCM no cuadra). La aplicación nunca muestra,
+guarda ni envía `K_G` ni `K_C`: el script las imprime solo para poder
+comparar.
+
+En la base de datos de desarrollo, `GROUP_CONTRACT` solo contiene base64: ni
+el nombre del grupo, ni los nombres o correos de los miembros, ni palabras de
+la plantilla, tampoco decodificando el base64.
+
 ## Qué es provisional y qué falta
 
 | Pieza | Estado | Quién |
@@ -647,8 +798,11 @@ grupo «Viajes de empresa» con el mismo código. Una consulta a `CARD` y
 | Cifrado de tarjetas con `K_U` / `k_U` | Hecho (paso 10): `K_t` AES-256 por tarjeta, GCM con datos asociados por valor, `w_U` con RSA-OAEP. | — |
 | Firma del token de sesión | Provisional HS256; falta la firma asimétrica del servidor. | Equipo |
 | Grupos de usuarios | Hechos (paso 12): nombre y pertenencia en claro, porque el servidor los usa para autorizar. Solo pueden ser miembros usuarios con `K_U` certificada. | — |
-| Clave de grupo `K_G` | Hecha (paso 13): AES-256 aleatoria, envuelta con RSA-OAEP y etiqueta `L_v` para la `K_U` certificada de cada miembro; abierta en memoria como `CryptoKey` no exportable. Envuelve las `K_t` de las tarjetas de grupo desde el paso 14; envolverá la del contrato (paso 15). Falta rotarla al cambiar los miembros (paso 16) y firmar el alta para que un miembro sepa que `K_G` viene de su administrador. | Pasos 15 y 16 |
+| Clave de grupo `K_G` | Hecha (paso 13): AES-256 aleatoria, envuelta con RSA-OAEP y etiqueta `L_v` para la `K_U` certificada de cada miembro; abierta en memoria como `CryptoKey` no exportable. Envuelve las `K_t` de las tarjetas de grupo desde el paso 14 y la `K_C` del contrato desde el paso 15. Falta rotarla al cambiar los miembros (paso 16) y firmar el alta para que un miembro sepa que `K_G` viene de su administrador. | Paso 16 |
 | Tarjetas de grupo | Hechas (paso 14): `K_t` envuelta con AES-256-GCM bajo `K_G`, AAD `tarjeta:<id>:v<v>`; escribe solo el creador del grupo. Falta firmarlas (un administrador malicioso puede cifrar datos falsos) y un contador por tarjeta contra la reposición de valores antiguos. | Fase de firmas |
+| Contrato del grupo | Hecho (paso 15): `K_C` AES-256 por contrato, `c_C` con AES-256-GCM y AAD `contrato:<G>`, `K_C` envuelta con `K_G` y AAD `contrato:<G>:v<v>`, `h_C = SHA-256(contrato)` comprobado al descargar. Se genera una vez y no se regenera al cambiar los miembros. | Paso 16 |
+| Firma del contrato | Pendiente: nadie firma `h_C` todavía. Un administrador malicioso puede escribir lo que quiera y un servidor malicioso puede ocultar el contrato (no cambiarlo). La fase de firmas exigirá la firma de todos los miembros para activar la tarjeta. | Fase de firmas |
+| `h_C` en claro | Aceptado: el servidor conoce la plantilla y los datos que la rellenan, así que puede recalcular `h_C`; el contrato no lleva datos secretos. | — |
 | Vista en claro | Hecha (paso 14): una tarjeta a la vez, 30 segundos, sin copiar ni guardar nada. Las cadenas de JavaScript no se pueden borrar de la memoria. | — |
 | Datos de las tarjetas | Cifrados en el navegador; el servidor solo guarda cifrados y claves envueltas. Compartir y rotar `K_t` quedan para la fase 2. | Fase 2 |
 

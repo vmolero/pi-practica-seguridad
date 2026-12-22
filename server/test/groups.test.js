@@ -97,7 +97,7 @@ describe('grupos de usuarios y clave de grupo (pasos 12 y 13)', () => {
     it('crea el grupo con el creador y los miembros, ordenados por id', async () => {
       const response = await expectResponse(createGroup(tokens.admin, body(ids.admin, '  Viajes ', [ids.ana, ids.employee])), 201);
       const group = await response.json();
-      assert.deepEqual(Object.keys(group).sort(), ['createdAt', 'id', 'keyVersion', 'members', 'name']);
+      assert.deepEqual(Object.keys(group).sort(), ['createdAt', 'hasContract', 'id', 'keyVersion', 'members', 'name']);
       assert.equal(group.name, 'Viajes');
       assert.equal(group.keyVersion, 1);
       assert.deepEqual(group.members.map((member) => member.id), [ids.admin, ids.employee, ids.ana].sort((a, b) => a - b));
@@ -195,6 +195,7 @@ describe('grupos de usuarios y clave de grupo (pasos 12 y 13)', () => {
         name: 'Viajes',
         keyVersion: 1,
         wrappedKey: anaKey.wrappedGroupKey,
+        hasContract: false,
         createdBy: { id: ids.admin, name: 'Administrador de prueba' },
         members: created.members,
       }]);

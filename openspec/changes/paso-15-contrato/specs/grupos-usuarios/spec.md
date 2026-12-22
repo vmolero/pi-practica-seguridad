@@ -101,3 +101,7 @@ errores SHALL mostrarse en la alerta.
 #### Scenario: Borrar con confirmación
 - **WHEN** un administrador pulsa «Eliminar» en uno de sus grupos y después «Confirmar»
 - **THEN** el grupo desaparece de la lista
+
+#### Scenario: Empleado ve sus grupos
+- **WHEN** un empleado que pertenece a un grupo inicia sesión
+- **THEN** ve el panel «Mis grupos» con ese grupo y no ve la sección de administración de grupos

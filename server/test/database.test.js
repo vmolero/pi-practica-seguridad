@@ -16,6 +16,7 @@ const MIGRATION = {
   groups: '20261125090000_create_group_tables.cjs',
   groupKeys: '20261125120000_add_group_member_keys.cjs',
   groupCards: '20261202120000_create_group_card_table.cjs',
+  groupContracts: '20261222120000_create_group_contract_table.cjs',
 };
 
 async function userColumns(knex) {
@@ -444,5 +445,63 @@ describe('migración de las tarjetas de grupo (paso 14)', () => {
     await knex.migrate.latest();
     assert.ok(await knex.schema.hasTable('GROUP_CARD'));
     assert.deepEqual(await knex('GROUP_CARD'), []);
+  });
+});
+
+describe('migración de GROUP_CONTRACT (paso 15)', () => {
+  let database;
+  let knex;
+  let group;
+
+  before(async () => {
+    database = await createTestDatabase();
+    knex = database.knex;
+    group = await knex('USER_GROUP').first();
+  });
+
+  after(() => database.cleanup());
+
+  const CONTRACT = {
+    contractIv: 'i', contractCiphertext: 'c', wrappedKey: 'w', wrappedKeyIv: 'v', keyVersion: 1, hash: 'h',
+  };
+  const newGroup = async (name) => (await knex('USER_GROUP').insert({ name, createdBy: group.createdBy }).returning('id'))[0].id;
+
+  it('GROUP_CONTRACT tiene sus columnas y todas son obligatorias', async () => {
+    const columns = await knex('GROUP_CONTRACT').columnInfo();
+    assert.deepEqual(Object.keys(columns).sort(), [
+      'contractCiphertext', 'contractIv', 'createdAt', 'groupId', 'hash', 'keyVersion', 'wrappedKey', 'wrappedKeyIv',
+    ]);
+    const groupId = await newGroup('Columnas');
+    for (const missing of Object.keys(CONTRACT)) {
+      const row = { groupId, ...CONTRACT };
+      delete row[missing];
+      await assert.rejects(knex('GROUP_CONTRACT').insert(row), /NOT NULL/, missing);
+    }
+    await knex('USER_GROUP').where({ id: groupId }).del();
+  });
+
+  it('groupId es clave primaria y referencia a un grupo existente', async () => {
+    const groupId = await newGroup('Clave primaria');
+    await knex('GROUP_CONTRACT').insert({ groupId, ...CONTRACT });
+    await assert.rejects(knex('GROUP_CONTRACT').insert({ groupId, ...CONTRACT }), /UNIQUE|PRIMARY/);
+    await assert.rejects(knex('GROUP_CONTRACT').insert({ groupId: 99999, ...CONTRACT }), /FOREIGN KEY/);
+    await knex('USER_GROUP').where({ id: groupId }).del();
+  });
+
+  it('CASCADE: borrar el grupo borra su contrato', async () => {
+    const groupId = await newGroup('Cascada');
+    await knex('GROUP_CONTRACT').insert({ groupId, ...CONTRACT });
+    await knex('USER_GROUP').where({ id: groupId }).del();
+    assert.equal(await knex('GROUP_CONTRACT').where({ groupId }).first(), undefined);
+  });
+
+  it('la semilla deja el contrato del grupo de demostración; el rollback quita la tabla y nada más', async () => {
+    assert.ok(await knex('GROUP_CONTRACT').where({ groupId: group.id }).first());
+    const groups = await knex('USER_GROUP').count({ n: 'id' }).first();
+    await rollbackThrough(knex, MIGRATION.groupContracts);
+    assert.equal(await knex.schema.hasTable('GROUP_CONTRACT'), false);
+    assert.deepEqual(await knex('USER_GROUP').count({ n: 'id' }).first(), groups);
+    await knex.migrate.latest();
+    assert.equal(await knex.schema.hasTable('GROUP_CONTRACT'), true);
   });
 });

@@ -1866,6 +1866,255 @@ K_t     = AES-256-GCM⁻¹(K_G, VI_w, w_t,G, AAD_w)    en el navegador de cada m
 - **Borrar los bytes de `K_t`** con `fill(0)` es un esfuerzo razonable, no una
   garantía.
 
+## Contrato de corresponsabilidad (paso 15)
+
+Quinto paso del [roadmap de tarjetas de grupo](../roadmap-tarjetas-grupo.md).
+Diagramas en
+[diagrama-secuencia-contrato.md](../diagrama-secuencia-contrato.md);
+código comentado en
+[codigo-explicado/paso-15-contrato.md](../codigo-explicado/paso-15-contrato.md);
+revisión criptográfica en
+[revisiones/paso-15-revision-criptografica.md](../revisiones/paso-15-revision-criptografica.md).
+
+### Qué añade
+
+- **Contrato de corresponsabilidad por grupo.** Un texto legal básico en el
+  que los participantes se hacen responsables del uso de las tarjetas del
+  grupo. Se genera a partir de una plantilla
+  (`client/src/contrato/plantilla.js`) con el nombre del grupo, los miembros,
+  el administrador y la fecha. No incluye datos de las tarjetas.
+- El navegador del administrador lo **cifra** con una clave propia `K_C`, la
+  envuelve con `K_G` y guarda también su resumen `h_C`. El servidor guarda
+  solo lo cifrado y no lo puede leer.
+- **Una sola vez por grupo**, justo después de crearlo. Si falla, o el grupo
+  es anterior a este paso, su creador ve «Generar contrato». Un segundo
+  contrato responde `409`.
+- **Descarga.** En «Mis grupos», cada miembro (también el administrador)
+  pulsa «Descargar contrato»: su navegador lo abre, comprueba `h_C`, lo
+  descarga como `contrato-grupo-<G>.md` y muestra la huella para comparar
+  copias.
+- Tabla nueva `GROUP_CONTRACT`; rutas nuevas
+  `POST /api/private/admin/groups/:groupId/contract` y
+  `GET /api/private/groups/:groupId/contract`; los listados de grupos añaden
+  `hasContract`.
+- **`K_G` del grupo recién creado en la sesión.** La generación
+  (`generarClaveGrupoYClave`) devuelve también `K_G` como `CryptoKey` no
+  exportable, para cifrar el contrato sin volver a iniciar sesión. De paso,
+  el administrador puede crear tarjetas en el grupo nuevo sin volver a entrar.
+- La semilla genera el contrato de «Viajes de empresa» con una fecha fija.
+- **Todavía no se firma** (decisión D3 del roadmap): `h_C` queda guardado
+  para la fase de firmas.
+
+### Notación
+
+```
+contrato = rellenar(plantilla, { grupo, miembros, administrador, fecha })   texto UTF-8, ≤ 32 KiB
+K_C      ← {0,1}^256                                     clave del contrato, una por contrato
+VI_C     ← {0,1}^96
+AAD_C    = UTF-8("contrato:" ‖ G)
+c_C      = AES-256-GCM(K_C, VI_C, contrato, AAD_C)        |contrato| + 16 bytes
+VI_w     ← {0,1}^96
+AAD_w    = UTF-8("contrato:" ‖ G ‖ ":v" ‖ v)               v = keyVersion de K_G
+w_C,G    = AES-256-GCM(K_G, VI_w, K_C, AAD_w)             K_C envuelta con K_G: 32 + 16 = 48 bytes
+h_C      = SHA-256(contrato)                              32 bytes
+```
+
+`G` es el id del grupo, que asigna el servidor. La huella que se muestra es
+`h_C` en hexadecimal, en grupos de 4 caracteres.
+
+### Flujo
+
+1. **Alta del grupo** (sin cambios, pasos 12 y 13): el navegador genera
+   `K_G`, la envuelve para cada miembro y envía `POST /admin/groups`. Ahora
+   se queda además con `K_G` como `CryptoKey` no exportable y la guarda en la
+   sesión con el `G` que devuelve el servidor.
+2. **Contrato.** Con `G`, rellena la plantilla, genera `K_C`, `VI_C` y
+   `VI_w`, calcula `c_C`, `w_C,G` y `h_C`, sobrescribe los bytes de `K_C` y
+   envía `POST /admin/groups/:G/contract` con
+   `{ contract: { iv, ciphertext }, wrappedKey, wrappedKeyIv, keyVersion, hash }`.
+   El texto en claro no sale del navegador.
+3. **Servidor.** Comprueba el token y el rol, y la forma exacta del cuerpo:
+   base64 estricto, VI de 12 bytes, `c_C` de 17 a 32 784, `w_C,G` de 48,
+   `h_C` de 32, `keyVersion` entera ≥ 1 y sin campos de más (si no, `400`).
+   En una transacción comprueba que el grupo lo creó quien escribe (si no,
+   `404`), que `keyVersion` es la actual (si no, `409`) y que no hay contrato
+   (si lo hay, `409`; la clave primaria lo garantiza también frente a dos
+   altas a la vez). Guarda la fila o nada.
+4. **Si falla el paso 2 o 3**, el grupo queda sin contrato: el panel avisa
+   «El grupo se ha creado, pero no se ha podido guardar su contrato» y
+   ofrece «Generar contrato», que repite solo el paso 2 (con la `K_G` de la
+   sesión, o abriéndola de nuevo si hace falta).
+5. **Lectura.** Un miembro pide `GET /groups/:G/contract`. El servidor lo
+   devuelve solo si el usuario del token está en `GROUP_MEMBER` (un `JOIN` en
+   la misma consulta); si no, `404` sin distinguir el caso.
+6. **Apertura y descarga.** El navegador abre `K_C` con `unwrapKey` como
+   clave no exportable y solo con el uso `decrypt`, descifra `c_C`, recalcula
+   `SHA-256` y lo compara con `h_C`. Si algo falla muestra «No se ha podido
+   abrir el contrato.», sin distinguir la causa. Si todo cuadra, crea un
+   `Blob` `text/markdown`, lo descarga con un enlace temporal, revoca la URL
+   `blob:` y muestra la huella.
+7. **Borrado del grupo.** Borra su contrato (`ON DELETE CASCADE`).
+
+El contrato se envía en una **segunda petición** (decisión D2 del cambio)
+porque el AAD necesita `G` y `G` lo asigna el servidor. Generar un
+identificador en el cliente obligaría a cambiar la clave primaria de
+`USER_GROUP` y las rutas de los pasos 12 a 14; quitar `G` del AAD perdería la
+vinculación al grupo. El precio es que un grupo puede quedar un momento sin
+contrato, lo que no revela nada.
+
+### Justificación de los algoritmos
+
+- **AES-256-GCM para el contrato.** Es el mismo cifrado autenticado de las
+  tarjetas (paso 10): la etiqueta de 128 bits detecta cualquier cambio en
+  `c_C`, y el AAD lo ata a su grupo. Cada `K_C` cifra un único mensaje, así
+  que el VI aleatorio de 96 bits no se puede repetir con la misma clave.
+- **Una clave propia `K_C`, envuelta con `K_G`**, en vez de cifrar el
+  contrato directamente con `K_G`:
+  - en la rotación del paso 16 bastará con volver a envolver 32 bytes, sin
+    descifrar ni volver a cifrar el contrato;
+  - `K_G` conserva solo sus usos `wrapKey` y `unwrapKey`;
+  - es el mismo patrón que las tarjetas de grupo, así que se revisa una vez.
+- **Envoltura con AES-GCM** (`wrapKey`), como `w_t,G`. El AAD lleva el grupo
+  y la versión: una envoltura no se puede presentar en otro grupo ni con otra
+  versión de `K_G`. Los prefijos `contrato:` y `tarjeta:` separan los dos
+  usos de `K_G`: una `w_t,G` no se abre como si fuera `w_C,G`, aunque las dos
+  estén cifradas con la misma clave. Igual que en el paso 14, `wrapKey` exige
+  una copia exportable de `K_C`, que solo sirve para envolver, y sus bytes se
+  sobrescriben en un `finally`.
+- **SHA-256 para `h_C`**, sobre los bytes UTF-8 del contrato en claro. Lo
+  ofrece Web Crypto igual en el navegador y en Node, y es el resumen que
+  firmará ECDSA P-256 en la fase siguiente. Al abrir, el navegador lo
+  recalcula y lo compara con el guardado.
+- **Alternativas descartadas:**
+  - **Cifrar el contrato directamente con `K_G`:** obligaría a recifrarlo en
+    cada rotación y a ampliar los usos de `K_G`.
+  - **Envolver `K_C` con RSA-OAEP para cada miembro:** n envolturas en lugar
+    de una, que habría que rehacer en cada alta; además sería un uso nuevo de
+    `K_U` que necesitaría su propia etiqueta OAEP. `K_G` ya resuelve el
+    reparto.
+  - **AES-KW (RFC 3394):** no admite datos asociados; la envoltura no quedaría
+    atada al grupo ni a la versión.
+  - **AES-CBC con HMAC:** dos claves y dos operaciones para lo que GCM ya da.
+  - **ChaCha20-Poly1305:** Web Crypto no lo ofrece.
+  - **SHA3-256 para `h_C`:** Web Crypto no lo ofrece, y la firma ECDSA de la
+    fase siguiente usa SHA-256.
+  - **HMAC para `h_C`:** necesita una clave, y `h_C` tiene que poder
+    comprobarlo cualquiera que tenga el contrato, también un tercero.
+  - **Firmar ya el contrato:** queda para la fase siguiente (D3).
+
+### Quién conoce cada dato
+
+| Dato | Creador del grupo | Miembro | Servidor y base de datos |
+|---|---|---|---|
+| Texto del contrato | Sí, al generarlo | Sí, al descargarlo | **No** (solo `c_C`) |
+| `K_C` | Bytes un momento al generarla; después se borran | `CryptoKey` no exportable, solo `decrypt` | **No** (solo `w_C,G`) |
+| `K_G` | Sí, en memoria (también la del grupo recién creado) | Sí, en memoria | **No** |
+| `c_C`, `VI_C`, `w_C,G`, `VI_w`, `keyVersion` | Los calcula | Los recibe | Los guarda |
+| `h_C` | Lo calcula | Lo recalcula y lo compara | Sí, en claro |
+| Grupo, miembros, administrador y fecha (lo que rellena la plantilla) | Sí | Sí | Sí, en claro (los necesita para autorizar) |
+| Si el grupo tiene contrato | Sí | Sí (`hasContract`) | Sí |
+
+### Relleno seguro de la plantilla
+
+Los nombres de los usuarios solo se recortan de espacios al darlos de alta,
+así que pueden contener saltos de línea, Markdown o `{{…}}`. Como el contrato
+se descarga como `.md`, un nombre como `[pulsa aquí](https://…)` se vería
+como un enlace al abrirlo. `rellenarContrato` lo evita en tres pasos
+(decisión D4 del cambio):
+
+1. **Neutraliza cada valor:** los saltos de línea, tabuladores, caracteres de
+   control (`\p{Cc}`), los separadores U+2028 y U+2029 y los controles de
+   dirección del texto (bidi: U+061C, U+200E, U+200F, U+202A a U+202E y
+   U+2066 a U+2069, que harían que el contrato se viera en un orden distinto
+   del real) se cambian por un espacio, los espacios repetidos se colapsan y los caracteres de Markdown
+   `` \ ` * _ { } [ ] < > ( ) # ! | ~ & `` se escapan con `\`. Un nombre no
+   puede abrir un título, una lista, un enlace, una imagen, HTML ni un campo.
+2. **Sustituye los campos en una sola pasada**
+   (`replace(/\{\{(\w+)\}\}/g, …)`): lo que se inserta no se vuelve a
+   procesar, así que un nombre que contenga `{{fecha}}` no se sustituye. Un
+   campo desconocido lanza un error, para no dejar `{{…}}` sin rellenar.
+3. **Formatea los campos:** una línea `- Nombre (correo)` por miembro,
+   ordenada por id; el administrador como `Nombre (correo)`; la fecha larga
+   en español (`22 de diciembre de 2026`), que se recibe como parámetro para
+   que los tests y la semilla sean reproducibles.
+
+Por ejemplo, el nombre `Ana [jefa](https://x)` queda en el contrato como
+`Ana \[jefa\]\(https://x\)`. Las `\` se ven en el texto plano, pero al abrir el
+`.md` el nombre sale tal cual y no es un enlace; se prefiere así. El panel
+nunca interpreta el contrato como HTML: solo muestra la huella y el botón.
+
+### Pruebas
+
+- **Cliente:** 146 tests en verde.
+  - `plantilla.test.js` (nuevo, 12): Markdown y HTML en un nombre, salto de
+    línea, caracteres de control y controles bidi, `{{fecha}}` dentro de un
+    nombre, campo desconocido, orden de los miembros, fecha en español y que
+    la plantilla no pide datos de tarjetas.
+  - `contrato.test.js` (nuevo, 16): tamaños (`n + 16`, 12, 48, 12 y 32), dos
+    cifrados distintos con el mismo `h_C`, dos miembros con la misma `K_G`
+    leen lo mismo, `K_C` no exportable, y fallo con otro grupo, otra versión,
+    una `w_t,G` de tarjeta, un byte cambiado en `c_C` o en `w_C,G`, otro `h_C`
+    u otra `K_G`; una versión no válida no genera nada.
+  - `groups-contract.test.js` (nuevo, 9): `404`, `409`, nada se descarga si
+    falla la apertura, la URL `blob:` se revoca y nada va a la consola.
+  - `claves-grupo.test.js`: `generarClaveGrupoYClave` devuelve `K_G` no
+    exportable y abre lo que envuelve otra copia de la misma clave.
+- **Servidor:** 429 tests en verde. Validación
+  (`group-contract-request.test.js`, cada límite de tamaño), servicio y
+  repositorio con creador, versión y unicidad en la transacción, migración
+  (sube y baja, `NOT NULL`, clave primaria, cascada y contrato de la
+  semilla), `hasContract` en los listados y 23 escenarios HTTP en
+  `group-contracts.test.js`: alta `201`, segundo contrato `409`, empleado
+  `403`, versión `409`, `400` por cada forma no válida, no miembro `404` y que
+  la base de datos no contiene texto en claro del contrato.
+- **Prueba contra el servidor real** (base de datos de desarrollo con copia
+  previa, migrada y vuelta a sembrar): «Viajes de empresa» tiene
+  `hasContract`; el empleado lo lee y lo abre, con el mismo `h_C`; segundo
+  contrato `409`; grupo nuevo `201` y contrato `201`, el siguiente `409`;
+  `POST` del empleado `403`; `keyVersion` 2 `409`; un usuario que no es
+  miembro recibe `404` para un grupo ajeno, para `99999` y para `abc`; sin
+  token `401`. `GROUP_CONTRACT` no contiene ni el nombre del grupo, ni los
+  nombres o correos de los miembros, ni palabras de la plantilla, tampoco
+  decodificando el base64. Borrar el grupo borró su contrato.
+- **Coste medido** (Node 24, i7-8750H): con 2 miembros, contrato de 1 811
+  bytes, cifrar 0,37 ms y abrir 0,29 ms, cuerpo JSON de 2 673 bytes; con 50
+  miembros, 3 285 bytes, 0,38 / 0,23 ms y 4 641 bytes; con el máximo de
+  32 KiB, 1,5 / 2,2 ms y 43 949 bytes. Despreciable frente a la red.
+- **Pendiente:** la comprobación en el navegador (tarea 5.4: crear un grupo,
+  descargar el contrato desde el administrador y el empleado y comparar
+  huellas) queda para el usuario, porque Chrome rechazó el certificado de
+  desarrollo en los pasos anteriores; la cubre la prueba de la API.
+
+### Lo que este paso no protege
+
+- **El contrato no se regenera al cambiar los miembros** (decisión D4 del
+  roadmap). Tras un alta o una baja sigue nombrando a los miembros
+  originales. Se resolverá con las altas y bajas del paso 16.
+- **`h_C` va en claro y es predecible.** El servidor conoce la plantilla (está
+  en el repositorio) y todos los datos que la rellenan (grupo, miembros,
+  administrador y fecha de alta), así que puede recalcular el contrato y
+  confirmar que coincide con `h_C`. No aprende nada que no sepa ya: el
+  contrato no lleva datos secretos. Por lo mismo, el tamaño de `c_C` revela
+  aproximadamente cuánto miden los nombres, que el servidor ya conoce.
+- **Sin firma.** Todavía nadie firma el contrato: `h_C` solo comprueba que el
+  texto descifrado es el que se cifró, no quién lo escribió ni que los
+  miembros lo aceptan. La firma ECDSA de los miembros queda para la fase
+  siguiente (D3).
+- **Un administrador malicioso** puede escribir lo que quiera en el contrato
+  (cambiando el código de su navegador): los miembros lo descifrarán sin
+  error. La huella ayuda a comparar copias, no a saber quién las escribió.
+  Es el mismo riesgo que con las tarjetas de grupo (H4 del paso 14).
+- **Un servidor malicioso puede ocultar el contrato** (responder `404` o
+  `hasContract: false`) o, tras la rotación del paso 16, servir uno antiguo
+  si lo guardara. Lo que no puede es cambiarlo sin que falle GCM y la
+  comprobación de `h_C`, ni moverlo a otro grupo.
+- **El texto en claro en memoria**: mientras se descarga existe como cadena
+  de JavaScript, que no se puede sobrescribir. Está fuera del modelo de
+  amenazas, como la vista en claro del paso 14.
+- **El registro de errores** del servidor (H7 del paso 14) sigue abierto: con
+  SQLite puede incluir la consulta con los valores cifrados, nunca claves ni
+  el contrato en claro.
+
 ## Trabajo futuro
 
 - Sustituir la firma provisional del token por la firma asimétrica del
@@ -1882,8 +2131,12 @@ K_t     = AES-256-GCM⁻¹(K_G, VI_w, w_t,G, AAD_w)    en el navegador de cada m
   tarjetas, o un MAC). La firma de `K_U` está hecha desde el paso 11.
 - Que el propio usuario verifique su certificado `σ_U` al iniciar sesión, y
   usar el mismo par `(K_S, k_S)` para la firma ES256 del JWT.
-- Grupos: contrato (paso 15) y altas y bajas de miembros con rotación de
-  `K_G` y reenvoltura de las `w_t,G` (paso 16). Firmar las tarjetas de grupo
+- Grupos: altas y bajas de miembros con rotación de `K_G` y reenvoltura de
+  las `w_t,G` y de `w_C,G` (paso 16), y decidir si el contrato se regenera
+  al cambiar los miembros. Firmar el contrato (fase de firmas): cada miembro
+  firma `h_C` con ECDSA P-256 y la tarjeta del grupo solo se activa cuando
+  han firmado todos; la firma del administrador permitirá además comprobar
+  quién lo escribió. Firmar las tarjetas de grupo
   para que un miembro pueda comprobar que los datos vienen de su
   administrador, y un contador por tarjeta contra la reposición de valores
   antiguos.

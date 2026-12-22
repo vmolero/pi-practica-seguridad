@@ -115,3 +115,22 @@ export class GroupKeyVersionError extends Error {
     this.name = 'GroupKeyVersionError';
   }
 }
+
+/** El grupo ya tiene contrato (paso 15): no se sustituye. */
+export class GroupContractExistsError extends Error {
+  constructor() {
+    super('El grupo ya tiene contrato');
+    this.name = 'GroupContractExistsError';
+  }
+}
+
+/**
+ * El contrato no existe o quien pregunta no es miembro del grupo (paso 15):
+ * los dos casos responden igual.
+ */
+export class GroupContractNotFoundError extends Error {
+  constructor() {
+    super('Contrato no encontrado');
+    this.name = 'GroupContractNotFoundError';
+  }
+}

@@ -10,17 +10,13 @@ sin poder leerlo y cómo lo descifra, comprueba y descarga cada miembro.
 ## ADDED Requirements
 
 ### Requirement: Plantilla del contrato y relleno seguro
-El cliente SHALL generar el contrato a partir de la plantilla de
+El cliente SHALL generar el contrato con la plantilla de
 `client/src/contrato/plantilla.js`, sustituyendo `{{grupo}}`,
 `{{miembros}}`, `{{administrador}}` y `{{fecha}}` en una sola pasada. Cada
-valor SHALL insertarse como texto:
-
-- sin saltos de línea ni caracteres de control;
-- con los caracteres de Markdown `` \ ` * _ { } [ ] < > ( ) # ! | ~ & ``
-  escapados con `\`.
-
-Un campo desconocido en la plantilla SHALL producir un error. El contrato NO
-SHALL incluir datos de las tarjetas.
+valor SHALL insertarse como texto inerte: sin saltos de línea, caracteres de
+control ni controles de dirección (bidi), y con los caracteres de Markdown
+escapados con `\`. Un campo desconocido SHALL producir un error. El contrato
+NO SHALL incluir datos de las tarjetas.
 
 #### Scenario: Contrato rellenado
 - **WHEN** se rellena la plantilla para el grupo «Viajes de empresa», con dos miembros, su administrador y una fecha
@@ -30,9 +26,17 @@ SHALL incluir datos de las tarjetas.
 - **WHEN** un miembro se llama `[pulsa](https://ejemplo.test) <img src=x>`
 - **THEN** el contrato contiene `\[pulsa\]\(https://ejemplo.test\) \<img src=x\>` y no forma ningún enlace ni etiqueta
 
+#### Scenario: Caracteres de Markdown escapados
+- **WHEN** un valor contiene alguno de `` \ ` * _ { } [ ] < > ( ) # ! | ~ & ``
+- **THEN** cada uno aparece precedido de `\` en el contrato
+
 #### Scenario: Nombre con salto de línea
 - **WHEN** un miembro se llama `Ana\n# Cláusula falsa`
 - **THEN** el contrato lo muestra en una sola línea como `Ana \# Cláusula falsa`, sin abrir un título nuevo
+
+#### Scenario: Nombre con controles de dirección
+- **WHEN** un miembro se llama `Ana` seguido de U+202E (RLO) y `moc.lic`
+- **THEN** el contrato no contiene ningún control de dirección y muestra `Ana moc.lic` en el orden en que está escrito
 
 #### Scenario: Nombre con un campo de la plantilla
 - **WHEN** un miembro se llama `{{fecha}}`
@@ -43,20 +47,15 @@ SHALL incluir datos de las tarjetas.
 - **THEN** el contrato no contiene ningún número, caducidad ni CVV
 
 ### Requirement: Cifrado del contrato
-El navegador del administrador SHALL hacer, para el grupo `G` con clave
-`K_G` en la versión `v`:
+El navegador del administrador SHALL, para el grupo `G` con `K_G` en la
+versión `v`:
 
-1. generar una clave aleatoria `K_C` de 256 bits;
-2. cifrar el contrato como
-   `c_C = AES-256-GCM(K_C, VI_C, contrato, AAD = "contrato:<G>")`, con un
-   `VI_C` aleatorio de 12 bytes;
-3. envolver `K_C` como
-   `w_C,G = AES-256-GCM(K_G, VI_w, K_C, AAD = "contrato:<G>:v<v>")`, con un
-   `VI_w` aleatorio de 12 bytes y una etiqueta de 128 bits;
-4. calcular `h_C = SHA-256(contrato)` sobre sus bytes UTF-8.
+1. generar una `K_C` aleatoria de 256 bits;
+2. cifrar `c_C = AES-256-GCM(K_C, VI_C, contrato, AAD = "contrato:<G>")`;
+3. envolver `w_C,G = AES-256-GCM(K_G, VI_w, K_C, AAD = "contrato:<G>:v<v>")`;
+4. calcular `h_C = SHA-256(contrato)` en UTF-8.
 
-Los bytes de `K_C` SHALL borrarse después de envolverla, también si algo
-falla. `K_C` NO SHALL envolverse con la clave pública de ningún miembro.
+`VI_C` y `VI_w` SHALL ser aleatorios de 12 bytes, con etiqueta de 128 bits.
 
 #### Scenario: Tamaños del contrato cifrado
 - **WHEN** se cifra un contrato de `n` bytes
@@ -69,6 +68,18 @@ falla. `K_C` NO SHALL envolverse con la clave pública de ningún miembro.
 #### Scenario: Versión no válida
 - **WHEN** se intenta cifrar con la versión `0` o `1.5`
 - **THEN** se lanza un error sin generar `K_C` ni cifrar nada
+
+### Requirement: Manejo de la clave del contrato
+Los bytes de `K_C` SHALL borrarse después de envolverla, también si algo
+falla. `K_C` NO SHALL envolverse con la clave pública de ningún miembro.
+
+#### Scenario: Falla la envoltura
+- **WHEN** `wrapKey` falla al envolver `K_C`
+- **THEN** los bytes de `K_C` quedan a cero y no se devuelve nada
+
+#### Scenario: Una sola envoltura
+- **WHEN** se cifra el contrato de un grupo de tres miembros
+- **THEN** se produce una única envoltura `w_C,G` con `K_G` y ninguna con RSA-OAEP
 
 ### Requirement: Apertura y comprobación del contrato
 El navegador de cada miembro SHALL:

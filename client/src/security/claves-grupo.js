@@ -52,9 +52,12 @@ export async function envolverClaveGrupo(K_U, raw, keyVersion) {
 /**
  * Genera K_G y la envuelve para cada miembro. `miembros` = [{ id, K_U }],
  * con cada K_U ya verificada con su certificado (verificarClavePublica).
- * Devuelve [{ id, wrappedKey }] en el mismo orden. K_G no sale de aquí.
+ * Devuelve { envolturas: [{ id, wrappedKey }] en el mismo orden, K_G }, con
+ * K_G importada como CryptoKey AES-GCM no exportable (wrapKey, unwrapKey)
+ * antes de borrar sus bytes (paso 15: el administrador la necesita para
+ * cifrar el contrato del grupo que acaba de crear).
  */
-export async function generarClaveGrupo(miembros, keyVersion = 1) {
+export async function generarClaveGrupoYClave(miembros, keyVersion = 1) {
   if (!Array.isArray(miembros) || miembros.length === 0) throw new ClaveGrupoError();
   const raw = globalThis.crypto.getRandomValues(new Uint8Array(LONGITUD_CLAVE_GRUPO));
   try {
@@ -62,10 +65,16 @@ export async function generarClaveGrupo(miembros, keyVersion = 1) {
     for (const { id, K_U } of miembros) {
       envolturas.push({ id, wrappedKey: await envolverClaveGrupo(K_U, raw, keyVersion) });
     }
-    return envolturas;
+    const K_G = await subtle.importKey('raw', raw, 'AES-GCM', false, USOS_CLAVE_GRUPO);
+    return { envolturas, K_G };
   } finally {
     raw.fill(0);
   }
+}
+
+/** Como generarClaveGrupoYClave, pero solo devuelve las envolturas [{ id, wrappedKey }]. */
+export async function generarClaveGrupo(miembros, keyVersion = 1) {
+  return (await generarClaveGrupoYClave(miembros, keyVersion)).envolturas;
 }
 
 /**
@@ -103,7 +112,7 @@ export class MiembroNoCertificadoError extends Error {
  * GET /admin/public-keys), verifica σ_U con K_S y, solo si todas verifican,
  * genera K_G y la envuelve para cada uno. Si a alguno le falta la clave o no
  * verifica, lanza MiembroNoCertificadoError con su nombre y no genera nada.
- * Devuelve [{ id, wrappedKey }].
+ * Devuelve { envolturas: [{ id, wrappedKey }], K_G } (K_G no exportable).
  */
 export async function envolverClaveParaMiembros(K_S, miembros, clavesCertificadas, keyVersion = 1) {
   const porId = new Map((clavesCertificadas ?? []).map((clave) => [clave.id, clave]));
@@ -118,5 +127,5 @@ export async function envolverClaveParaMiembros(K_S, miembros, clavesCertificada
       throw error;
     }
   }
-  return generarClaveGrupo(verificados, keyVersion);
+  return generarClaveGrupoYClave(verificados, keyVersion);
 }

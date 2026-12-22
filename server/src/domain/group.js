@@ -1,6 +1,7 @@
 // Grupo de usuarios (paso 12) tal como lo devuelve el repositorio:
-// { id, name, createdBy, keyVersion, createdAt, creatorName?, wrappedKey?, members: [{ id, name, email }] }
+// { id, name, createdBy, keyVersion, createdAt, hasContract, creatorName?, wrappedKey?, members: [{ id, name, email }] }
 // wrappedKey es la envoltura de K_G del usuario que pregunta (paso 13).
+// hasContract (paso 15) solo dice si hay contrato, sin ningún dato de él.
 //
 // Estas funciones deciden qué sale hacia el cliente. Nunca incluyen el rol
 // de los usuarios ni material de claves de nadie más (claves públicas,
@@ -15,6 +16,7 @@ export function toAdminGroup(group) {
     id: group.id,
     name: group.name,
     keyVersion: group.keyVersion,
+    hasContract: Boolean(group.hasContract),
     createdAt: group.createdAt,
     members: group.members.map(toMember),
   };
@@ -27,6 +29,7 @@ export function toMemberGroup(group) {
     name: group.name,
     keyVersion: group.keyVersion,
     wrappedKey: group.wrappedKey,
+    hasContract: Boolean(group.hasContract),
     createdBy: { id: group.createdBy, name: group.creatorName },
     members: group.members.map(toMember),
   };

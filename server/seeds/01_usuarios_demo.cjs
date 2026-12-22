@@ -14,6 +14,9 @@
 // como miembro: se genera K_G y se envuelve para los dos (paso 13), se abre
 // con la clave privada del administrador, como haría su navegador, y con ella
 // se envuelve la K_t de una tarjeta grupal. El empleado la abre tras el login.
+// El contrato de corresponsabilidad del grupo (paso 15) se rellena con la
+// plantilla del cliente y una fecha fija, se cifra con una K_C nueva y K_C se
+// envuelve con la misma K_G.
 
 const { randomUUID } = require('node:crypto');
 
@@ -24,6 +27,8 @@ exports.seed = async function(knex) {
 	} = await import('../../client/src/security/claves-usuario.js');
 	const { cifrarTarjeta, cifrarTarjetaGrupo } = await import('../../client/src/security/tarjetas-cifradas.js');
 	const { abrirClaveGrupo, generarClaveGrupo } = await import('../../client/src/security/claves-grupo.js');
+	const { cifrarContrato } = await import('../../client/src/security/contrato.js');
+	const { rellenarContrato } = await import('../../client/src/contrato/plantilla.js');
 	const { createLoginKeyService } = await import('../src/infrastructure/security/login-key-service.js');
 	const { loadConfig } = await import('../src/config.js');
 	const { loadSigningService } = await import('../src/infrastructure/security/signing-service.js');
@@ -94,7 +99,29 @@ exports.seed = async function(knex) {
 		wrappedKeyIv: groupCard.wrappedKeyIv,
 		keyVersion,
 	});
+
+	// Contrato del grupo, con la fecha fija para que el texto (y h_C) sea siempre el mismo.
+	const adminUser = { id: admin.id, name: 'Administrador de prueba', email: 'admin@empresa.com' };
+	const texto = rellenarContrato({
+		grupo: 'Viajes de empresa',
+		miembros: [adminUser, { id: employee.id, name: 'Empleado de prueba', email: 'empleado@empresa.com' }],
+		administrador: adminUser,
+		fecha: new Date(CONTRACT_DATE),
+	});
+	const contract = await cifrarContrato(K_G, group.id, keyVersion, texto);
+	await knex('GROUP_CONTRACT').insert({
+		groupId: group.id,
+		contractIv: contract.contract.iv,
+		contractCiphertext: contract.contract.ciphertext,
+		wrappedKey: contract.wrappedKey,
+		wrappedKeyIv: contract.wrappedKeyIv,
+		keyVersion,
+		hash: contract.hash,
+	});
 };
+
+// Fecha del contrato de la semilla (mediodía UTC: el mismo día en cualquier zona).
+const CONTRACT_DATE = '2026-12-22T12:00:00Z';
 
 // Fila de CARD con los valores cifrados de `card`.
 function cardColumns(card) {

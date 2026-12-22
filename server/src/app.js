@@ -8,6 +8,7 @@ import { createPublicRouter } from './infrastructure/http/public-router.js';
  */
 export function createApp({
   authService, tokenService, userAdminService, userRepository, cardService, groupService, groupCardService,
+  groupContractService,
 }) {
   const app = express();
 
@@ -25,6 +26,7 @@ export function createApp({
     cardService,
     groupService,
     groupCardService,
+    groupContractService,
   }));
 
   // Cualquier error que ningún router haya tratado.

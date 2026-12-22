@@ -135,3 +135,18 @@ salen de las anotaciones de clase.
 | `AAD_w` | Datos asociados de la envoltura: `"tarjeta:<id>:v<v>"`. No se cifran, pero entran en la etiqueta GCM: atan la envoltura a su tarjeta y a la versión de `K_G`, y el prefijo la separa de la del contrato (paso 15) | — | No aparece en los apuntes (cifrado autenticado con datos asociados, AEAD) | Tarjeta de grupo |
 | `AES-256-GCM⁻¹` / `unwrapKey` | Descifrado autenticado: si la etiqueta no cuadra (otra clave, otro AAD, bytes cambiados), falla sin devolver nada | `DK(c)` | T3 | Tarjeta de grupo |
 | Vista en claro | Mostrar el número, la caducidad y el CVV descifrados de una tarjeta durante 30 s; no es una operación criptográfica nueva | — | No es criptográfico | Tarjeta de grupo |
+
+## Contrato de corresponsabilidad (paso 15)
+
+| Símbolo en los diagramas | Término de clase | Notación de clase | Tema | Diagramas |
+|---|---|---|---|---|
+| `contrato` | Texto en claro: la plantilla rellenada con el grupo, los miembros, el administrador y la fecha (UTF-8, como mucho 32 KiB) | `m` | T1 | Contrato |
+| `K_C` | Clave simétrica (secreta) del contrato: AES-256 aleatoria, una por contrato. Solo existe en el navegador | `K` | T2, T3 | Contrato |
+| `VI_C` | Vector de inicialización (*nonce*) de 12 bytes con el que se cifra el contrato, aleatorio | `VI` | T3 | Contrato |
+| `c_C` | Criptograma del contrato: `c_C = E_K_C(contrato)` con AES-256-GCM y `AAD_C`; mide `\|contrato\| + 16` bytes (etiqueta) | `c`, `EK(m)` | T1, T3 | Contrato |
+| `AAD_C` | Datos asociados del contrato: `"contrato:<G>"`, con `G` el id del grupo. Atan `c_C` a su grupo | — | No aparece en los apuntes (AEAD) | Contrato |
+| `VI_w` | Vector de inicialización de 12 bytes de la envoltura, aleatorio y distinto de `VI_C` (el mismo símbolo que en las tarjetas de grupo) | `VI` | T3 | Contrato |
+| `w_C,G` | `K_C` cifrada (envuelta) con la clave de grupo: `w_C,G = E_K_G(K_C)` con AES-256-GCM y `AAD_w`; 32 + 16 = 48 bytes. Cualquier miembro la abre con `K_G` | `EK(m)` | T2, T3 | Contrato |
+| `AAD_w` del contrato | Datos asociados de la envoltura: `"contrato:<G>:v<v>"`. Atan `w_C,G` al grupo y a la versión de `K_G`; el prefijo `contrato:` la separa de las envolturas de tarjeta (`"tarjeta:<id>:v<v>"`), aunque las dos usan `K_G` | — | No aparece en los apuntes (AEAD) | Contrato |
+| `h_C` | Resumen del contrato: `h_C = SHA-256(contrato)`, 32 bytes. Se guarda en claro para la firma de los miembros (fase siguiente) y el navegador lo recalcula al descargar | `h(M)` | T5 | Contrato |
+| Huella | `h_C` en hexadecimal, en grupos de 4 caracteres, para que los miembros comparen sus copias | — | T5 | Contrato |
